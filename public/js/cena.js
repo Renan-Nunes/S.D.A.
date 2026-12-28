@@ -46,7 +46,7 @@ export function criarCena(canvas, acoes) {
   const pmrem = new T.PMREMGenerator(render); cena.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture; cena.environmentIntensity = .5; pmrem.dispose();
   // Luz principal quente e difusa pela esquerda; um contraluz fraco e frio separa os livros do fundo
   const sol = new T.DirectionalLight('#ffe6c6', 2.1); sol.castShadow = true;
-  sol.shadow.mapSize.set(2048, 2048); sol.shadow.bias = -.0004; sol.shadow.normalBias = .03; sol.shadow.radius = 16; sol.shadow.blurSamples = 16; sol.shadow.intensity = .5;
+  sol.shadow.mapSize.set(1024, 1024); sol.shadow.bias = -.0004; sol.shadow.normalBias = .03; sol.shadow.radius = 8; sol.shadow.blurSamples = 12; sol.shadow.intensity = .5;
   const contra = new T.DirectionalLight('#cfdcff', .45); contra.position.set(8, 3, 6);
   cena.add(sol, sol.target, contra, new T.HemisphereLight('#fff0dc', '#4a2e1f', .85));
 
@@ -95,12 +95,15 @@ export function criarCena(canvas, acoes) {
     return o;
   }
 
+  // Depois de ir para a placa de vídeo, a cópia do desenho é solta: com muitos livros eram centenas de MB parados
+  const telaLeve = () => { const t = new T.CanvasTexture(document.createElement('canvas')); t.colorSpace = T.SRGBColorSpace; t.onUpdate = () => { t.image.width = t.image.height = 0; }; return t; };
   function pintarCapa(o) { o.sujo = false; desenharCapa(o.frente.map.image, o.livro, o.img, o.res, { logo: o.logo, pecas: o.pecas, edicao: o.edicao }); o.frente.map.needsUpdate = true; }
   function nitidez(o, res) { // só troca a definição da capa; a lombada fica como está
     if (o.res >= res) return;
-    pintar(o, res, false); nitidos.push(o); if (nitidos.length > 5) { const v = nitidos.shift(); if (v !== foco && livros.has(v.livro.id) && !nitidos.includes(v)) pintar(v, 400, false); }
+    pintar(o, res, false); nitidos.push(o); if (nitidos.length > 3) { const v = nitidos.shift(); if (v !== foco && livros.has(v.livro.id) && !nitidos.includes(v)) pintar(v, 400, false); }
   }
   function pintar(o, res, tudo = true) {
+    if (o.leve) { o.quer = res; return acoes.recarregar(o.livro.id); } // as imagens foram soltas: busca, pinta e solta de novo
     sombraSuja = true;
     if (o.tipo !== tipoDe(o.livro)) { // trocar o tipo muda também o tamanho do livro
       o.tipo = tipoDe(o.livro); Object.assign(o, medidas(o.livro)); montarLivro(o); selos(o); ajustarSombra(o); marcar(o);
@@ -109,13 +112,12 @@ export function criarCena(canvas, acoes) {
     }
     if (o.res !== res) { // tamanho novo exige textura nova na placa de vídeo
       o.frente.map?.dispose();
-      o.frente.map = new T.CanvasTexture(document.createElement('canvas'));
-      o.frente.map.colorSpace = T.SRGBColorSpace; o.frente.map.anisotropy = render.capabilities.getMaxAnisotropy();
+      o.frente.map = telaLeve(); o.frente.map.anisotropy = render.capabilities.getMaxAnisotropy();
       o.frente.needsUpdate = true; o.res = res;
     }
     pintarCapa(o); if (!tudo) return acordar();
-    if (!o.dorso.map) { o.dorso.map = new T.CanvasTexture(document.createElement('canvas')); o.dorso.map.colorSpace = T.SRGBColorSpace; o.dorso.map.anisotropy = 8; }
-    desenharLombada(o.dorso.map.image, o.livro, o.t, o.h);
+    if (!o.dorso.map) { o.dorso.map = telaLeve(); o.dorso.map.anisotropy = 8; }
+    desenharLombada(o.dorso.map.image, o.livro, o.t, o.h, tipoDe(o.livro), 960);
     o.dorso.map.needsUpdate = true;
     o.cor.color.set(o.livro.capa.lombada);
     acordar();
@@ -278,7 +280,7 @@ export function criarCena(canvas, acoes) {
     let soma = camX * 3.1 + camY * 7.3 + d * 1.7, k = 1;
     for (const o of livros.values()) {
       const f = o === foco, p = o.g.position;
-      if (o.sujo) pintarCapa(o);
+      if (o.sujo) { if (o.leve) { o.sujo = false; pintar(o, o.res); } else pintarCapa(o); }
       o.g.visible = o.sombra.visible = o.visivel && (!o.longe || o === foco);
       if (!o.g.visible) continue;
       const naMao = o === levando;
@@ -327,7 +329,7 @@ export function criarCena(canvas, acoes) {
     ordem = nova; o.provisorio = estagio || undefined; organizar(); if (estagio) faixaAlvo = faixas.find(f => f.id === estagio);
   }
   function soltarLivro(o, vale) {
-    const estagio = o.provisorio, i = ordem.indexOf(o); faixaAlvo = null; o.provisorio = undefined; o.balanco = null; o.cai = true; canvas.style.cursor = ''; acordar();
+    const estagio = o.provisorio, i = ordem.indexOf(o); faixaAlvo = null; o.provisorio = undefined; o.balanco = null; o.cai = true; canvas.style.removeProperty('--cur'); acordar();
     if (vale) acoes.reordenar(o.livro.id, ordem[i - 1]?.livro.id, ordem[i + 1]?.livro.id, estagio); else acoes.reordenar();
   }
 
@@ -335,7 +337,7 @@ export function criarCena(canvas, acoes) {
     const o = sobre || modo === 'carrossel' && noCentro();
     if (!o || foco || toque?.leva && toque.moveu) return acoes.rotulo(null);
     const v = new T.Vector3(o.casa.x, o.chao - .2, .9).project(camera);
-    acoes.rotulo(o.livro, (v.x + 1) / 2 * larg, (1 - v.y) / 2 * alt);
+    acoes.rotulo(o.livro, (v.x + 1) / 2 * larg, (1 - v.y) / 2 * alt, larg, alt);
   }
 
   // Interação
@@ -364,8 +366,8 @@ export function criarCena(canvas, acoes) {
   function passar(e) { // mouse por cima: uma vez por quadro, por mais rápido que o mouse mande eventos
       const r = canvas.getBoundingClientRect(); alvoOlhoX = semMovimento.matches ? 0 : ((e.clientX - r.left) / r.width - .5) * .9; acordar();
       const a = acertar(e); sentirBloco(); const o = a && livros.get(a.object.userData.id);
-      canvas.style.cursor = desenhando ? acoes.sobreCapa(pontoCapa(a)) : o ? 'var(--clica)' : foco ? 'var(--ponta)' : '';
-      canvas.title = a?.object.userData.selo === 'estagio' ? { lendo: 'Lendo. Clique para pausar', pausado: 'Pausado. Clique para voltar a ler', ler: 'Para ler. Clique para começar' }[acoes.estagioDe(o.livro)] : a?.object.userData.selo ? (o.livro.concluido ? 'Desmarcar concluído' : 'Marcar como concluído') : a?.object.userData.pagina ? `Abrir na página ${a.object.userData.pagina}: ${a.object.userData.nome}` : '';
+      const cur = (desenhando ? acoes.sobreCapa(pontoCapa(a)) : o ? 'var(--clica)' : '') || 'var(--ponta)'; if (canvas.style.getPropertyValue('--cur') !== cur) canvas.style.setProperty('--cur', cur);
+      canvas.title = a?.object.userData.selo === 'estagio' ? { lendo: 'Lendo. Clique para pausar', pausado: 'Pausado. Clique para voltar a ler', ler: 'Para ler. Clique para começar' }[acoes.estagioDe(o.livro)] : a?.object.userData.selo ? 'Concluído. Clique para desmarcar' : a?.object.userData.pagina ? `Abrir na página ${a.object.userData.pagina}: ${a.object.userData.nome}` : '';
       if (!foco && (o || null) !== sobre) { sobre = o || null; acordar(); }
   }
   canvas.addEventListener('pointermove', e => {
@@ -375,7 +377,7 @@ export function criarCena(canvas, acoes) {
     if (!toque.moveu && Math.hypot(e.clientX - toque.x, e.clientY - toque.y) > 6) { toque.moveu = true; if (toque.leva) { toque.leva.fv = 2.6; sobre = null; canvas.title = ''; } }
     if (!toque.moveu) return;
     if (toque.leva) { // pega o livro: dá para mudar de lugar e de estágio
-      toque.e = e; [toque.lx, toque.ly] = pontoDaMao(e, 2); canvas.style.cursor = 'var(--pega)'; abrirEspaco();
+      toque.e = e; [toque.lx, toque.ly] = pontoDaMao(e, 2); canvas.style.setProperty('--cur', 'var(--pega)'); abrirEspaco();
     } else if (modo === 'carrossel' && !foco) { carr = limitar(carr - dx / alt * visH / 1.1, -.4, ordem.length - .6); girarCarrossel(); }
     else if (foco) { foco.alvoRy += dx * .01; foco.alvoRx = limitar(foco.alvoRx + dy * .008, -1, 1); }
     else alvoY = limitar(alvoY + dy / alt * visH, fundoY, topoY);
@@ -406,6 +408,7 @@ export function criarCena(canvas, acoes) {
     alvoY = limitar(alvoY - e.deltaY * (e.deltaMode ? 30 : 1) / alt * visH, fundoY, topoY); if (bloco) { irBloco(null); } acordar();
     if (muitos) { clearTimeout(esperaBloco); esperaBloco = setTimeout(() => { acertar(e); candidato = null; irBloco(blocoEm()); }, 500); } // rolou: volta à visão geral e escolhe de novo ao parar
   }, { passive: false });
+  canvas.addEventListener('webglcontextrestored', () => { for (const o of livros.values()) pintar(o, o.res); sombraSuja = true; });
   new ResizeObserver(organizar).observe(canvas);
 
   const pausa = ms => new Promise(r => setTimeout(r, semMovimento.matches ? 0 : ms));
@@ -421,7 +424,8 @@ export function criarCena(canvas, acoes) {
       for (const m of [o.frente, o.dorso, o.cor]) { m.map?.dispose(); m.dispose(); }
       livros.delete(id); if (foco === o) foco = null;
     },
-    imagem(id, img) { const o = livros.get(id); if (o) { o.img = img; pintar(o, o.res); } },
+    imagem(id, img) { const o = livros.get(id); if (o) { o.leve = false; o.img = img; const r = o.quer || o.res; o.quer = 0; pintar(o, r); } },
+    aliviar(id) { const o = livros.get(id); if (o && (o.img || o.logo || o.pecas)) { if (o.sujo) pintarCapa(o); o.leve = true; o.img = o.logo = o.pecas = null; } },
     camadas(id, logo, pecas) { const o = livros.get(id); if (o) { o.logo = logo; o.pecas = pecas; } },
     edicao(id, e) { const o = livros.get(id); if (o) o.edicao = e; },
     atualizarCapa(id) { const o = livros.get(id); if (o) { o.sujo = true; acordar(); } }, // no máximo uma pintura por quadro

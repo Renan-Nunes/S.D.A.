@@ -3,6 +3,7 @@ import { h, bi, icone, avisar, limitar, novoId, semMovimento, $ } from './dom.js
 import { abrirPdf, pintarPagina, exportarAnotado } from './pdf.js';
 import { url, lerAnotacoes, agendar, descarregar, aoMudarEstado } from './api.js';
 import { tracar, alturaLivre } from './capa.js';
+import { diaDe } from './cobrinha.js';
 
 const CORES = {
   caneta: ['#13213b', '#d8362a', '#2f6fde', '#2f8f57', '#7a4fc2', '#ffffff'],
@@ -19,6 +20,19 @@ const cor = { caneta: '#d8362a', marca: '#ffe600', postit: '#ffe45c', texto: '#1
 const tam = { caneta: 4, marca: 24, borracha: 18, texto: 30, lupa: 25, ...pref.tam };
 const FAIXA = { caneta: [1, 16], marca: [10, 50], borracha: [8, 50], texto: [14, 80], lupa: [15, 60] }; // lupa em décimos: 25 = 2,5 vezes
 const guardarPref = () => localStorage.setItem('estante-ferramentas', JSON.stringify({ cor, tam }));
+
+// Cursores das ferramentas: o desenho da ferramenta com a ponta no lugar exato, na cor escolhida
+const cursor = (w, a, x, y, corpo, reserva) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${a}" fill="none" stroke-linecap="round" stroke-linejoin="round">${corpo}</svg>`)}") ${x} ${y},${reserva}`;
+const SETA = 'M9 20h20M20 10l10 10-10 10', seta = `<path d="${SETA}" stroke="#1d2021" stroke-width="9"/><path d="${SETA}" stroke="#fff" stroke-width="4.500"/>`;
+const CURSOR_IR = cursor(26, 26, 13, 13, `<g transform="scale(.65)">${seta}</g>`, 'e-resize'), CURSOR_VOLTAR = cursor(26, 26, 13, 13, `<g transform="matrix(-.65 0 0 .65 26 0)">${seta}</g>`, 'w-resize');
+function cursorDe(f, c, d) { // d: grossura do traço na tela
+  if (f === 'borracha') { const r = limitar(d, 5, 60), m = Math.ceil(r + 3); return cursor(m * 2, m * 2, m, m, `<circle cx="${m}" cy="${m}" r="${r}" fill="#fff" fill-opacity=".35" stroke="#1d2021" stroke-width="3.500"/><circle cx="${m}" cy="${m}" r="${r}" stroke="#fff" stroke-width="1.500"/>`, 'crosshair'); }
+  if (f === 'postit') return cursor(30, 30, 4, 4, `<g transform="scale(.7)"><path d="M6 6h32v21L27 38H6z" fill="${c}" stroke="#1d2021" stroke-width="2.500"/><path d="M27 38V27h11" fill="#000" fill-opacity=".18" stroke="#1d2021" stroke-width="2"/><path d="M22 13v12M16 19h12" stroke="#1d2021" stroke-width="2.500"/></g>`, 'copy');
+  if (f === 'texto') return cursor(22, 30, 8, 15, `<g transform="scale(.74)"><path d="M5 6c4 0 6 1 6 4v20c0 3-2 4-6 4M17 6c-4 0-6 1-6 4M17 34c-4 0-6-1-6-4" stroke="#fff" stroke-width="6"/><path d="M5 6c4 0 6 1 6 4v20c0 3-2 4-6 4M17 6c-4 0-6 1-6 4M17 34c-4 0-6-1-6-4" stroke="#1d2021" stroke-width="2.500"/><circle cx="23" cy="32" r="4.500" fill="${c}" stroke="#1d2021" stroke-width="1.500"/></g>`, 'text');
+  const r = limitar(d / 2, 1.5, 30), m = Math.ceil(r + 3), alt = m + 25, marca = f === 'marca'; // ponto do tamanho do traço e a caneta saindo dele
+  const caneta = marca ? `<path d="M0 0l3-9 7 7-6 3z" fill="${c}"/><path d="M3-9l5-5 7 7-5 5z" fill="#ebdbb2"/><path d="M8-14l13-13 7 7-13 13z" fill="#504945"/>` : `<path d="M0 0l2.500-9 6.500 6.500z" fill="${c}"/><path d="M2.500-9l17-17 6.500 6.500-17 17z" fill="#ebdbb2"/><path d="M19.500-26l3-3 6.500 6.500-3 3z" fill="#b58fc6"/>`;
+  return cursor(Math.max(m + 25, m * 2), alt + m, m, alt, `<circle cx="${m}" cy="${alt}" r="${r}" fill="${c}" fill-opacity="${marca ? .45 : 1}" stroke="#fff" stroke-width="1"/><g transform="translate(${m} ${alt}) scale(.7)" stroke="#1d2021" stroke-width="2">${caneta}</g>`, 'crosshair');
+}
 
 let atualTeclas = null;
 addEventListener('keydown', e => atualTeclas?.(e));
@@ -77,7 +91,7 @@ export async function abrirLeitor(livro, paginaInicial, { sair, mudou }) {
   const rodape = h('div', { class: 'rodape' }, regua, h('form', { onsubmit: e => { e.preventDefault(); const n = parseInt(campo.value); if (n) ir(n); campo.blur(); } }, campo, `de ${total}`));
   raiz.replaceChildren(barra, ferramentas, h('div', { class: 'centro' }, palco, bAnt, bProx, cartao, lente), lateral, rodape);
   for (const s of raiz.querySelectorAll('.vira svg')) s.style.cssText = 'width:24px;fill:none;stroke:currentColor;stroke-width:2.5';
-  raiz.hidden = false;
+  raiz.classList.remove('ampliado'); raiz.hidden = false;
 
   // ---------- Páginas ----------
   const paginasDe = n => !emDupla() ? [n] : n === 1 ? [0, 1] : [n - n % 2, n - n % 2 + 1 <= total ? n - n % 2 + 1 : 0];
@@ -136,7 +150,8 @@ export async function abrirLeitor(livro, paginaInicial, { sair, mudou }) {
       const fim = () => { versoEl.classList.remove('verso'); if (folhas === novas) livroEl.replaceChildren(...novas); if (virando === a) virando = null; };
       a.onfinish = fim;
     } else livroEl.replaceChildren(...novas);
-    if (!forcar) palco.scrollTop = 0;
+    if (!forcar) { palco.scrollTop = 0; chegou = performance.now(); }
+    cursores();
     if (!forcar) { livro.ultimaPagina = n; livro.aberto = Date.now(); salvarLivro(); } // zoom e janela só redesenham: não há o que salvar
     moverLupa();
     history.replaceState(null, '', `#/livro/${livro.id}/pagina/${n}`);
@@ -144,11 +159,20 @@ export async function abrirLeitor(livro, paginaInicial, { sair, mudou }) {
     if (seguinte <= total) { const p = paginasDe(seguinte); medir(p).then(t => { if (vez === seq && !fechado) p.forEach((x, i) => x && pintura(x, t[i][0]).catch(() => {})); }).catch(() => {}); }
   }
   const visiveis = () => paginasDe(atual).filter(Boolean);
-  const passar = d => { const v = visiveis(); const n = d > 0 ? Math.max(...v) + 1 : Math.min(...v) - 1; if (n >= 1 && n <= total) ir(n); };
+  // Página terminada: ficou aberta um instante e a leitura seguiu. Cada página conta uma vez, no dia em que foi lida
+  let chegou = 0;
+  function terminar() {
+    if (performance.now() - chegou < 1200) return;
+    const lidas = livro.lidas ||= [], novas = visiveis().filter(n => !lidas.some(([a, b]) => n >= a && n <= b)); if (!novas.length) return;
+    for (const n of novas) lidas.push([n, n]);
+    lidas.sort((a, b) => a[0] - b[0]); for (let i = lidas.length - 1; i > 0; i--) if (lidas[i][0] <= lidas[i - 1][1] + 1) { lidas[i - 1][1] = Math.max(lidas[i - 1][1], lidas[i][1]); lidas.splice(i, 1); }
+    const dia = diaDe(); (livro.leituras ||= {})[dia] = (livro.leituras[dia] || 0) + novas.length; salvarLivro();
+  }
+  const passar = d => { if (d > 0) terminar(); const v = visiveis(); const n = d > 0 ? Math.max(...v) + 1 : Math.min(...v) - 1; if (n >= 1 && n <= total) ir(n); };
   const redesenhar = () => { bDuas.setAttribute('aria-pressed', emDupla()); return ir(atual, { forcar: true }); };
   let esperaZoom;
   function mudarZoom(z) {
-    zoom = limitar(z, .5, 5); mostraZoom.textContent = Math.round(zoom * 100) + '%';
+    zoom = limitar(z, .5, 5); raiz.classList.toggle('ampliado', zoom > 1); mostraZoom.textContent = Math.round(zoom * 100) + '%';
     clearTimeout(esperaZoom); esperaZoom = setTimeout(async () => {
       const px = (palco.scrollLeft + palco.clientWidth / 2) / palco.scrollWidth, py = (palco.scrollTop + palco.clientHeight / 2) / palco.scrollHeight;
       await redesenhar();
@@ -198,24 +222,28 @@ export async function abrirLeitor(livro, paginaInicial, { sair, mudou }) {
     e.preventDefault(); e.stopPropagation(); alvo.setPointerCapture(e.pointerId);
     const x = e.clientX, y = e.clientY; let andou = false;
     const m = ev => { if (Math.hypot(ev.clientX - x, ev.clientY - y) > 3) andou = true; if (andou) mover(ev.clientX - x, ev.clientY - y); };
-    const f = () => { alvo.removeEventListener('pointermove', m); alvo.removeEventListener('pointerup', f); alvo.removeEventListener('pointercancel', f); fim(andou); };
+    raiz.classList.add('levando');
+    const f = () => { raiz.classList.remove('levando'); alvo.removeEventListener('pointermove', m); alvo.removeEventListener('pointerup', f); alvo.removeEventListener('pointercancel', f); fim(andou); };
     alvo.addEventListener('pointermove', m); alvo.addEventListener('pointerup', f); alvo.addEventListener('pointercancel', f);
   }
   // Movimento comum a post-its e textos, em unidades da página (largura = 1000).
-  function mover(e, pega, el, item, pos) {
-    if (e.target.closest('button')) return;
+  // Dá para pegar por qualquer parte; clicar sem arrastar começa a escrever.
+  function mover(e, pega, el, item, pos, escrever) {
+    if (e.button || e.target.closest('button') || e.target.closest('textarea,.corpo') && e.target === document.activeElement) return;
+    if (!pega.contains(document.activeElement)) soltarFoco();
     const n = +el.dataset.n, a = foto(n), x = item.x, y = item.y, u = 1000 / el.clientWidth;
-    arrastar(e, pega, (dx, dy) => { item.x = limitar(x + dx * u, -20, 960); item.y = limitar(y + dy * u, 0, el.razao - 30); pos(); }, () => registrar(n, a));
+    arrastar(e, pega, (dx, dy) => { item.x = limitar(x + dx * u, -20, 960); item.y = limitar(y + dy * u, 0, el.razao - 30); pos(); }, andou => { registrar(n, a); if (!andou) escrever?.(); });
   }
 
   function criarNota(el, n) {
     const np = +el.dataset.n; let antes;
     const area = h('textarea', { value: n.texto, placeholder: 'Escreva aqui', 'aria-label': 'Post-it', spellcheck: true, onfocus: () => { antes = foto(np); opcoesDe('postit', nota); }, oninput: () => { n.texto = area.value; salvarAnot(); }, onblur: () => { registrar(np, antes); mostrarOpcoes(); } });
     const pos = () => Object.assign(nota.style, { left: n.x / 10 + '%', top: n.y / el.razao * 100 + '%', width: n.w / 10 + '%', height: n.h / el.razao * 100 + '%' });
-    const pega = h('div', { class: 'pega', onpointerdown: e => mover(e, pega, el, n, pos) },
+    const pega = h('div', { class: 'pega' },
+      h('button', { class: 'tinta', title: 'Trocar a cor', 'aria-label': 'Trocar a cor do post-it', onclick: () => { const c = CORES.postit; mudar(np, () => nota.colorir(c[(c.indexOf(n.cor) + 1) % c.length])); } }, h('i')),
       h('button', { title: 'Dobrar ou abrir', 'aria-label': 'Dobrar ou abrir post-it', onclick: () => { mudar(np, () => { n.dobrada = !n.dobrada; }); nota.classList.toggle('dobrada', n.dobrada); } }, '▾'),
       h('button', { class: 'apagar', title: 'Apagar post-it', 'aria-label': 'Apagar post-it', onclick: () => { mudar(np, d => { d.n = d.n.filter(x => x.id !== n.id); }); nota.remove(); } }, '×'));
-    const nota = h('div', { class: 'nota' + (n.dobrada ? ' dobrada' : ''), style: { '--c': n.cor, '--g': (parseInt(n.id.slice(0, 2), 16) % 5 - 2) * .7 + 'deg' }, onpointerdown: e => { if (ferramenta === 'ler' || ferramenta === 'postit') e.stopPropagation(); } },
+    const nota = h('div', { class: 'nota' + (n.dobrada ? ' dobrada' : ''), style: { '--c': n.cor, '--g': (parseInt(n.id.slice(0, 2), 16) % 5 - 2) * .7 + 'deg' }, onpointerdown: e => { if (ferramenta !== 'ler' && ferramenta !== 'postit') return; e.stopPropagation(); mover(e, nota, el, n, pos, () => { if (n.dobrada) return; area.focus(); area.setSelectionRange(area.value.length, area.value.length); }); } },
       pega, area, h('div', { class: 'puxa', onpointerdown: e => { const a = foto(np), w = n.w, al = n.h, u = 1000 / el.clientWidth; arrastar(e, e.currentTarget, (dx, dy) => { n.w = limitar(w + dx * u, 110, 900); n.h = limitar(al + dy * u, 90, 1200); pos(); }, () => registrar(np, a)); } }));
     nota.colorir = c => { n.cor = c; nota.style.setProperty('--c', c); salvarAnot(); };
     nota.item = n; pos();
@@ -229,8 +257,8 @@ export async function abrirLeitor(livro, paginaInicial, { sair, mudou }) {
       onblur: () => { if (!t.texto.trim()) { dados(np).t = dados(np).t.filter(x => x.id !== t.id); caixaT.remove(); } registrar(np, antes); mostrarOpcoes(); } });
     corpo.textContent = t.texto;
     const pos = () => { Object.assign(caixaT.style, { left: t.x / 10 + '%', top: t.y / el.razao * 100 + '%', maxWidth: (1000 - t.x) / 10 + '%', color: t.cor, fontSize: t.tam / 10 + 'cqw' }); };
-    const pega = h('div', { class: 'pega', onpointerdown: e => mover(e, pega, el, t, pos) }, 'Mover', h('button', { 'aria-label': 'Apagar texto', title: 'Apagar texto', onclick: apagar }, '×'));
-    const caixaT = h('div', { class: 'texto', onpointerdown: e => { if (ferramenta === 'ler' || ferramenta === 'texto') e.stopPropagation(); } }, pega, corpo);
+    const pega = h('div', { class: 'pega' }, 'Mover', h('button', { 'aria-label': 'Apagar texto', title: 'Apagar texto', onclick: apagar }, '×'));
+    const caixaT = h('div', { class: 'texto', onpointerdown: e => { if (ferramenta !== 'ler' && ferramenta !== 'texto') return; e.stopPropagation(); const { clientX: x, clientY: y } = e; mover(e, caixaT, el, t, pos, () => { corpo.focus(); const c = document.caretPositionFromPoint?.(x, y); if (c && corpo.contains(c.offsetNode)) getSelection().collapse(c.offsetNode, c.offset); }); } }, pega, corpo);
     caixaT.colorir = c => { t.cor = c; pos(); salvarAnot(); };
     caixaT.dimensionar = v => { t.tam = v; pos(); salvarAnot(); };
     caixaT.item = t; pos();
@@ -239,10 +267,10 @@ export async function abrirLeitor(livro, paginaInicial, { sair, mudou }) {
 
   // ---------- Toque na página ----------
   function tocarPagina(e, el) {
-    if (e.button || virando) return;
+    if (e.button || virando && ferramenta !== 'ler') return;
     const n = +el.dataset.n, p = ponto(e, el);
     if (ferramenta === 'lupa') return;
-    if (ferramenta === 'ler') { if (e.pointerType === 'touch' && zoom <= 1) deslizar(e); return; }
+    if (ferramenta === 'ler') return folhear(e);
     e.preventDefault(); soltarFoco();
     if (ferramenta === 'postit') {
       const nota = { id: novoId(), x: limitar(p[0] - 20, 0, 720), y: limitar(p[1] - 15, 0, Math.max(0, el.razao - 240)), w: 270, h: 230, cor: cor.postit, texto: '' };
@@ -279,14 +307,32 @@ export async function abrirLeitor(livro, paginaInicial, { sair, mudou }) {
     const m = e => { if (e.pointerId === id) mexe(e); }, f = e => { if (e.pointerId !== id) return; for (const t of ['pointerup', 'pointercancel']) el.removeEventListener(t, f); el.removeEventListener('pointermove', m); fim(); };
     el.addEventListener('pointermove', m); el.addEventListener('pointerup', f); el.addEventListener('pointercancel', f);
   }
+  // Clicar na folha passa para a próxima; na beirada esquerda, volta. Com zoom, arrastar move a página
+  const paraTras = x => { const r = livroEl.getBoundingClientRect(); return visiveis()[0] > 1 && x < r.left + r.width * .2; };
+  const podePassar = x => paraTras(x) || visiveis().at(-1) < total;
+  function folhear(e) {
+    if (!cartao.hidden) return editarMarcador(null);
+    if (livroEl.contains(document.activeElement) && document.activeElement !== document.body) { e.preventDefault(); return soltarFoco(); } // só termina de escrever
+    if (e.pointerType === 'touch' && zoom <= 1) return deslizar(e);
+    const x = e.clientX, y = e.clientY, id = e.pointerId, sx = palco.scrollLeft, sy = palco.scrollTop, toque = e.pointerType === 'touch'; let andou = false; if (!toque) e.preventDefault();
+    const m = ev => { if (ev.pointerId !== id) return; if (Math.hypot(ev.clientX - x, ev.clientY - y) > 5) { if (!andou && !toque) raiz.classList.add('levando'); andou = true; } if (andou && !toque) { palco.scrollLeft = sx - ev.clientX + x; palco.scrollTop = sy - ev.clientY + y; } };
+    const f = ev => { if (ev.pointerId !== id) return; raiz.classList.remove('levando'); removeEventListener('pointermove', m); removeEventListener('pointerup', f); removeEventListener('pointercancel', f); if (!andou && ev.type === 'pointerup' && !fechado) passar(paraTras(x) ? -1 : 1); };
+    addEventListener('pointermove', m); addEventListener('pointerup', f); addEventListener('pointercancel', f);
+  }
+  livroEl.addEventListener('pointermove', e => { if (ferramenta === 'ler') { const c = !podePassar(e.clientX) ? '' : paraTras(e.clientX) ? CURSOR_VOLTAR : CURSOR_IR; if (livroEl.dataset.c !== c) { livroEl.dataset.c = c; raiz.style.setProperty('--folhear', c || 'var(--ponta)'); } } });
   function deslizar(e) {
     const x = e.clientX, y = e.clientY, id = e.pointerId;
-    const f = ev => { if (ev.pointerId !== id) return; removeEventListener('pointerup', f); removeEventListener('pointercancel', f); const dx = ev.clientX - x; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(ev.clientY - y) * 1.5) passar(dx < 0 ? 1 : -1); };
+    const f = ev => { if (ev.pointerId !== id) return; removeEventListener('pointerup', f); removeEventListener('pointercancel', f); const dx = ev.clientX - x; if (ev.type === 'pointerup' && Math.hypot(dx, ev.clientY - y) < 8) passar(paraTras(x) ? -1 : 1); else if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(ev.clientY - y) * 1.5) passar(dx < 0 ? 1 : -1); };
     addEventListener('pointerup', f); addEventListener('pointercancel', f);
   }
 
   // ---------- Ferramentas ----------
-  function usar(f) { ferramenta = f; if (f !== 'lupa') { lente.hidden = true; mira = null; } raiz.dataset.f = f; for (const [k, b] of Object.entries(bts)) b.setAttribute('aria-pressed', k === f); mostrarOpcoes(); }
+  function usar(f) { ferramenta = f; if (f !== 'lupa') { lente.hidden = true; mira = null; } raiz.dataset.f = f; for (const [k, b] of Object.entries(bts)) b.setAttribute('aria-pressed', k === f); mostrarOpcoes(); cursores(); }
+  function cursores() { // a grossura acompanha o zoom
+    const w = folhas.find(f => f.dataset.n)?.clientWidth || 600;
+    if (ferramenta !== 'ler' && ferramenta !== 'lupa') raiz.style.setProperty('--ferramenta', cursorDe(ferramenta, cor[ferramenta], (tam[ferramenta] || 0) * w / 1000));
+  }
+  for (const t of ['input', 'click']) opcoes.addEventListener(t, cursores);
   const vezes = () => (tam.lupa / 10).toLocaleString('pt-BR') + '×';
   const mostrarOpcoes = () => opcoesDe(ferramenta);
   function opcoesDe(f, alvo) { // alvo: post-it ou texto em edição, que recebe a cor na hora
@@ -455,6 +501,7 @@ export async function abrirLeitor(livro, paginaInicial, { sair, mudou }) {
     const acao = { k: marcarPagina, 0: () => mudarZoom(1), pagedown: () => passar(1), pageup: () => passar(-1), home: () => ir(1), end: () => ir(total) }[k];
     if (acao) { e.preventDefault(); return acao(); }
     if (e.target.type === 'range') return;
+    if (k === ' ') { if (e.target.closest?.('button')) return; e.preventDefault(); return passar(e.shiftKey ? -1 : 1); }
     if (k === 'arrowright') passar(1); if (k === 'arrowleft') passar(-1);
   };
   palco.addEventListener('wheel', e => { if (ferramenta === 'lupa' && !e.ctrlKey) { e.preventDefault(); tam.lupa = limitar(tam.lupa + (e.deltaY < 0 ? 2 : -2), ...FAIXA.lupa); guardarPref(); mostrarOpcoes(); moverLupa(); } else if (e.ctrlKey) { e.preventDefault(); mudarZoom(zoom * Math.exp(-e.deltaY * .002)); } }, { passive: false });
@@ -465,7 +512,7 @@ export async function abrirLeitor(livro, paginaInicial, { sair, mudou }) {
   });
   async function fechar() {
     if (fechado) return;
-    soltarFoco(); fechado = true; atualTeclas = null; ro.disconnect(); clearTimeout(esperaZoom); clearTimeout(esperaTam);
+    soltarFoco(); if (visiveis().at(-1) === total) terminar(); fechado = true; atualTeclas = null; ro.disconnect(); clearTimeout(esperaZoom); clearTimeout(esperaTam);
     await descarregar(); aoMudarEstado(() => {});
     raiz.hidden = true; raiz.replaceChildren(); history.replaceState(null, '', location.pathname + location.search);
     tarefa.destroy(); sair();

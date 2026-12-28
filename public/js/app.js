@@ -1,4 +1,6 @@
 // Estante: importação, ficha do livro e editor de capa.
+import { criarCursor } from './cursor.js';
+import { somarLeituras } from './cobrinha.js';
 import { $, h, trocar, icone, bi, avisar, perguntar, novoId } from './dom.js';
 import { listarLivros, gravar, excluir, lerImagem, agendar, esquecer, url } from './api.js';
 import { abrirPdf, pintarPagina, paraJpeg, criarCaderno } from './pdf.js';
@@ -27,19 +29,20 @@ function reordenar(id, antes, depois, estagio) {
   livros.sort((p, q) => lugar(p) - lugar(q));
   if (estagio && estagio !== estagioDe(l)) mudarEstagio(l, estagio); else mostrar();
 }
+const ligados = {}; // estágios marcados no cabeçalho: filtram a estante. Abre sempre mostrando tudo
 const imagens = new Map(); // id -> {pagina, imagem}
 new EventSource('/api/vivo'); // enquanto a janela existe, o servidor fica ligado
 
 let cena;
 try {
   cena = criarCena($('#cena'), {
-    estagios: ESTAGIOS, estagioDe, reordenar, alternar: id => { const l = achar(id); mudarEstagio(l, estagioDe(l) === 'lendo' ? 'pausado' : 'lendo'); },
+    recarregar, estagios: ESTAGIOS, estagioDe, reordenar, alternar: id => { const l = achar(id); mudarEstagio(l, estagioDe(l) === 'lendo' ? 'pausado' : 'lendo'); },
     escolher, voltar, concluir: id => marcarConcluido(achar(id)), abrir: (id, pagina) => abrir(id, pagina),
-    rotulo(l, x, y) {
+    rotulo(l, x, y, larg, alt) {
       rotulo.hidden = !l; if (!l) return;
       const chave = l.id + l.titulo + situacao(l);
       if (rotulo.dataset.id !== chave) { rotulo.dataset.id = chave; rotulo.replaceChildren(l.titulo, h('small', {}, situacao(l))); }
-      rotulo.style.left = x + 'px'; rotulo.style.top = y + 'px';
+      const meia = rotulo.offsetWidth / 2 + 8; rotulo.style.left = Math.round(Math.max(meia, Math.min(larg - meia, x))) + 'px'; rotulo.style.top = Math.round(Math.min(alt - rotulo.offsetHeight - 8, y)) + 'px'; // nunca sai da tela
     },
     riscoInicio: p => editor.pegar(p), riscoMove: p => editor.mover(p), riscoFim: () => editor.largar(), rodaCapa: (p, d) => editor.roda(p, d), sobreCapa: p => editor.passar(p),
   });
@@ -58,24 +61,32 @@ function marcarConcluido(l) {
 // ---------- Lista ----------
 function mostrar() {
   const limpo = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(), q = limpo($('#busca').value.trim());
-  const lista = livros.filter(l => !q || limpo(l.titulo + ' ' + l.autor).includes(q));
+  const filtra = Object.values(ligados).some(Boolean);
+  const lista = livros.filter(l => l.id === escolhido || (!filtra || ligados[estagioDe(l)]) && (!q || limpo(l.titulo + ' ' + l.autor).includes(q)));
   cena.definir(lista);
   const v = $('#vazio'); v.hidden = !!lista.length;
   if (!lista.length) {
-    v.querySelector('h2').textContent = q ? 'Nada com esse nome' : 'Sua estante está vazia';
-    v.querySelector('p').textContent = q ? 'Confira a busca ou adicione o livro que falta.' : 'Arraste livros, HQs ou mangás para cá (PDF, CBZ, CBR, EPUB), ou crie um caderno em branco para escrever.';
+    v.querySelector('h2').textContent = q ? 'Nada com esse nome' : filtra ? 'Nenhum livro neste filtro' : 'Sua estante está vazia';
+    v.querySelector('p').textContent = q ? 'Confira a busca ou adicione o livro que falta.' : filtra ? 'Clique de novo no ícone marcado lá em cima para ver todos.' : 'Arraste livros, HQs ou mangás para cá (PDF, CBZ, CBR, EPUB), ou crie um caderno em branco para escrever.';
   }
   $('#lista-acessivel').replaceChildren(...lista.map(l => h('li', {}, h('button', { 'data-id': l.id, onfocus: () => cena.sobrevoar(l.id), onblur: () => cena.sobrevoar(null), onclick: () => escolher(l.id) }, `${l.titulo}, ${situacao(l)}`))));
 }
-async function carregarCapa(l) {
+async function carregarImagens(l) {
   const guardadas = imagens.get(l.id) || {}; imagens.set(l.id, guardadas);
   try { if (l.capa.base !== 'cor') guardadas[l.capa.base] ??= await lerImagem(l.id, { imagem: 'capa-imagem.jpg', arte: 'capa-arte.jpg' }[l.capa.base] || 'capa-original.jpg'); }
   catch (e) { console.error('Capa de', l.titulo, e); }
   try { if (l.temLogo) guardadas.logo ??= await lerImagem(l.id, 'capa-logo.png'); } catch (e) { console.error('Logo de', l.titulo, e); }
   try { if (l.capa.base === 'arte') guardadas.pecas ??= await lerImagem(l.id, 'capa-pecas.png'); } catch (e) { console.error('Camadas de', l.titulo, e); }
+  return guardadas;
+}
+async function carregarCapa(l) {
+  const guardadas = await carregarImagens(l);
   cena.camadas(l.id, guardadas.logo || null, guardadas.pecas || null);
   cena.imagem(l.id, guardadas[l.capa.base] || null);
 }
+// Só o livro escolhido fica com as imagens originais na memória; os outros já estão pintados
+function aliviar(id) { if (id === escolhido) return; for (const v of Object.values(imagens.get(id) || {})) v?.close?.(); imagens.delete(id); cena.aliviar(id); }
+async function recarregar(id) { const l = achar(id); if (l) { await carregarCapa(l); aliviar(id); } }
 
 // ---------- Importar ----------
 function corDaBorda(canvas) { // a lombada herda a cor média da borda esquerda da capa
@@ -105,7 +116,7 @@ async function adicionar(arquivos) {
   const trabalhos = bonsTipos.filter(a => !ehImagem(a)).map(a => ({ nome: a.name, fazer: p => converter(a, p) }));
   if (imagens.length) trabalhos.push({ nome: imagens[0].name, fazer: p => juntarImagens(imagens, p) });
   if (!trabalhos.length) return;
-  voltar(); $('#busca').value = '';
+  voltar(); $('#busca').value = ''; limparFiltros();
   const a = avisar('Colocando na estante…'); let bons = 0; clearTimeout(a.fim);
   for (const [i, t] of trabalhos.entries()) {
     const conta = trabalhos.length > 1 ? `${i + 1} de ${trabalhos.length}: ` : '';
@@ -115,7 +126,7 @@ async function adicionar(arquivos) {
       const r = await t.fazer(progresso); progresso('guardando');
       const l = await importar(r); bons++;
       if (r.puladas) avisar(`${r.puladas} ${r.puladas > 1 ? 'páginas' : 'página'} de “${t.nome}” não abriram e ficaram de fora.`, true);
-      mostrar(); await carregarCapa(l);
+      mostrar(); await carregarCapa(l); aliviar(l.id);
     } catch (e) {
       console.error(e);
       avisar(e.name === 'PasswordException' ? `“${t.nome}” tem senha. Salve uma cópia sem senha e adicione de novo.` : e instanceof ErroImportacao ? `“${t.nome}” ${e.message}.` : `Não foi possível adicionar “${t.nome}”. O arquivo pode estar danificado.`, true);
@@ -132,7 +143,7 @@ async function novoCaderno() {
   try {
     const cor = CORES_CAPA[livros.length % 8], capa = { base: 'cor', cor, cor2: claro(cor) ? '#13213b' : '#ffffff', corTexto: claro(cor) ? '#13213b' : '#ffffff', estampa: 'moldura', mostrarTexto: true, lombada: cor, posicao: 'meio' };
     const l = await importar({ blob: await criarCaderno(+r.folhas, r.pauta), titulo: r.titulo.trim() || 'Meu caderno' }, capa);
-    $('#busca').value = ''; mostrar(); await carregarCapa(l); escolher(l.id);
+    $('#busca').value = ''; limparFiltros(); mostrar(); await carregarCapa(l); escolher(l.id);
   } catch (e) { console.error(e); avisar('Não foi possível criar o caderno.', true); }
 }
 
@@ -162,7 +173,7 @@ function escolher(id) {
 }
 function voltar() {
   if (!escolhido) return;
-  editor.fechar(); const id = escolhido; escolhido = null; ficha.hidden = true; $('#topo').hidden = false; cena.modoDesenho(false); cena.soltar();
+  editor.fechar(); const id = escolhido; escolhido = null; ficha.hidden = true; $('#topo').hidden = false; cena.modoDesenho(false); cena.soltar(); aliviar(id); if (Object.values(ligados).some(Boolean)) mostrar(); // pode ter saído do filtro
   if (ficha.contains(document.activeElement) || document.activeElement === document.body) $(`#lista-acessivel [data-id="${id}"]`)?.focus({ preventScroll: true, focusVisible: false }), cena.sobrevoar(null);
 }
 function mostrarFicha(l) {
@@ -178,7 +189,7 @@ function mostrarFicha(l) {
     h('div', { class: 'fim' }, h('button', { class: 'bt linha', id: 'virar-lombada', onclick: e => {
       const b = e.currentTarget, ver = b.textContent === 'Ver só a lombada';
       ver ? cena.lombada() : cena.frente(); b.textContent = ver ? 'Ver a capa' : 'Ver só a lombada';
-    } }, 'Ver só a lombada'), h('button', { class: 'bt linha', id: 'editar-capa', onclick: () => { editor.abrir(l); cena.frente(); enquadrar(); } }, 'Editar capa'),
+    } }, 'Ver só a lombada'), h('button', { class: 'bt linha', id: 'editar-capa', onclick: async () => { await carregarCapa(l); if (escolhido !== l.id) return; editor.abrir(l); cena.frente(); enquadrar(); } }, 'Editar capa'),
       h('button', { class: 'bt perigo', onclick: () => remover(l) }, 'Tirar da estante')));
 }
 async function remover(l) {
@@ -225,12 +236,12 @@ function modoEstante(m) {
 $('#modos').replaceChildren(...MODOS.map(([k, n]) => h('button', { type: 'button', id: 'ver-' + k, title: n, 'aria-label': n, onclick: () => modoEstante(k) }, icone(k), h('span', {}, n))));
 modoEstante(MODOS.some(m => m[0] === localStorage.getItem('estante-modo')) ? localStorage.getItem('estante-modo') : localStorage.getItem('estante-lombadas') ? 'lombadas' : 'capas');
 const SELOS = [['ler', 'ver-ler', 'para ler'], ['lendo', 'ver-lendo', 'em andamento'], ['pausado', 'ver-pausados', 'pausados'], ['lido', 'ver-concluidos', 'concluídos']];
-const ligados = JSON.parse(localStorage.getItem('estante-selos') || 'null') || { lido: !!localStorage.getItem('estante-concluidos') };
 function verSelos() {
-  for (const [k, id, nome] of SELOS) { const b = $('#' + id); b.setAttribute('aria-pressed', String(!!ligados[k])); b.title = `${ligados[k] ? 'Esconder' : 'Mostrar'} ${nome}`; b.setAttribute('aria-label', b.title); }
-  localStorage.setItem('estante-selos', JSON.stringify(ligados)); cena.mostrarSelos(ligados);
+  for (const [k, id, nome] of SELOS) { const b = $('#' + id); b.setAttribute('aria-pressed', String(!!ligados[k])); b.title = ligados[k] ? `Tirar o filtro: ${nome}` : `Ver só os ${nome}`; b.setAttribute('aria-label', b.title); }
+  cena.mostrarSelos(ligados);
 }
-for (const [k, id] of SELOS) $('#' + id).addEventListener('click', () => { ligados[k] = !ligados[k]; verSelos(); });
+function limparFiltros() { for (const k in ligados) ligados[k] = false; verSelos(); }
+for (const [k, id] of SELOS) $('#' + id).addEventListener('click', () => { ligados[k] = !ligados[k]; verSelos(); mostrar(); });
 verSelos(); addEventListener('resize', () => modoEstante(localStorage.getItem('estante-modo')));
 $('#busca').addEventListener('input', mostrar);
 $('#novo-caderno').addEventListener('click', novoCaderno);
@@ -254,10 +265,11 @@ try {
     if (m && achar(m[1])) abrir(m[1], Number(m[2]) || undefined);
   };
   addEventListener('hashchange', abrirLink); abrirLink();
-  for (const l of livros) await carregarCapa(l);
-  const vitrine = { titulos: () => livros.map(l => l.titulo), // o que os amigos podem ver: nada de PDF nem de anotação
-    async montar() { return { livros: livros.map(l => { const c = document.createElement('canvas'), g = imagens.get(l.id) || {}; desenharCapa(c, l, g[l.capa.base] || null, 200, { logo: g.logo, pecas: g.pecas }); return { titulo: l.titulo, autor: l.autor || '', estagio: estagioDe(l), paginas: l.paginas, pagina: l.ultimaPagina || 1, capa: c.toDataURL('image/jpeg', .72) }; }) }; } };
+  for (const l of livros) { await carregarCapa(l); aliviar(l.id); }
+  const vitrine = { titulos: () => livros.map(l => l.titulo), leituras: () => somarLeituras(livros), // o que os amigos podem ver: nada de PDF nem de anotação
+    async montar() { const r = []; for (const l of [...livros]) { const c = document.createElement('canvas'), tinha = imagens.has(l.id), g = await carregarImagens(l); desenharCapa(c, l, g[l.capa.base] || null, 200, { logo: g.logo, pecas: g.pecas }); r.push({ titulo: l.titulo, autor: l.autor || '', estagio: estagioDe(l), paginas: l.paginas, pagina: l.ultimaPagina || 1, capa: c.toDataURL('image/jpeg', .72) }); if (!tinha) aliviar(l.id); } return { livros: r, leituras: somarLeituras(livros) }; } };
   criarNuvem({ vitrine, escolher: id => achar(id) && !abrindo && !editor.aberto && escolher(id), livre: () => !abrindo && !editor.aberto && !$('#dialogo').open });
   identificarAntigos();
 } catch (e) { console.error(e); avisar('Não foi possível ler a estante. Feche e abra o programa de novo.', true); }
+criarCursor();
 if (location.search === '?teste') window.__cena = cena;

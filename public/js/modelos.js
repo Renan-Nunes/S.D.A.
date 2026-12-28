@@ -131,14 +131,14 @@ export function selos(o) {
   if (!selo) {
     const face = f => { const [c, x] = tela(128, 128); x.lineCap = x.lineJoin = 'round'; f(x); return new T.MeshBasicMaterial({ map: textura(c), transparent: true, depthWrite: false, toneMapped: false }); };
     const v = (x, larg, cor) => { x.beginPath(); x.moveTo(37, 66); x.lineTo(56, 85); x.lineTo(92, 45); x.lineWidth = larg; x.strokeStyle = cor; x.stroke(); };
-    // contorno branco com o desenho colorido dentro; vazio, o V fica apagado. A área de clique é maior que o desenho
+    // contorno branco com o desenho colorido dentro; A área de clique é maior que o desenho
     const traco = (d, cor) => face(x => { const p = new Path2D(DESENHOS[d]); x.translate(18, 18); x.scale(92 / 24, 92 / 24); x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = 5; x.lineWidth = 5.200; x.strokeStyle = '#fff'; x.stroke(p); x.shadowColor = 'transparent'; x.lineWidth = 2.300; x.strokeStyle = cor; x.stroke(p); });
     selo = { geo: new T.CircleGeometry(1, 40),
       lido: face(x => { x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = 5; v(x, 23, '#fff'); x.shadowColor = 'transparent'; v(x, 12, '#689d6a'); }),
-      vazio: face(x => { x.globalAlpha = .7; v(x, 23, '#fff'); x.globalAlpha = 1; x.globalCompositeOperation = 'destination-out'; v(x, 13, '#000'); x.globalCompositeOperation = 'source-over'; v(x, 13, 'rgba(20,12,8,.35)'); }),
       lendo: traco('lesma', '#9d6cb3'), pausado: traco('pausa', '#458588'), ler: traco('alfinete', '#d65d0e') };
+    selo.fraco = Object.fromEntries(['lido', 'lendo', 'pausado', 'ler'].map(k => { const m = selo[k].clone(); m.opacity = .6; return [k, m]; }));
   }
-  o.selos ||= ['feito', 'feito', 'estagio', 'estagio'].map(tipo => { const m = new T.Mesh(selo.geo, selo.vazio); m.visible = false; m.userData = { id: o.livro.id, selo: tipo }; const r = m.raycast; m.raycast = (a, b) => { if (m.visible && m.userData.clica) r.call(m, a, b); }; return m; });
+  o.selos ||= ['feito', 'feito', 'estagio', 'estagio'].map(tipo => { const m = new T.Mesh(selo.geo, selo.lido); m.visible = false; m.userData = { id: o.livro.id, selo: tipo }; const r = m.raycast; m.raycast = (a, b) => { if (m.visible && m.userData.clica) r.call(m, a, b); }; return m; });
   const r = Math.min(.13, o.t * .48);
   o.selos.forEach((m, i) => {
     if (i % 2) { m.scale.setScalar(r); m.rotation.y = -Math.PI / 2; o.corpo.add(m); m.userData.lugar = n => m.position.set(-o.w / 2 - o.saliencia - .012, -o.h / 2 + Math.max(.1, r * .75) + n * r * 1.7, 0); }
@@ -146,13 +146,13 @@ export function selos(o) {
     m.userData.lugar(0);
   });
 }
-// qual selo aparece: os ligados no cabeçalho, ou todos os do livro sob o mouse
+// O selo do estágio fica sempre no livro, apagadinho; acende com o mouse em cima ou quando o filtro dele está ligado
 export function mostrarSelos(o, estagio, { naLombada, sobre, ligados, clica }) {
   const anda = estagio !== 'lido', lido = estagio === 'lido';
   o.selos.forEach((m, i) => {
     const lado = (i % 2 === 1) === naLombada, feito = i < 2;
-    m.visible = clica && lado && (feito ? sobre || lido && ligados.lido : anda && (sobre || ligados[estagio])); m.userData.clica = clica; if (!m.visible) return;
-    m.material = selo[feito ? lido ? 'lido' : 'vazio' : estagio]; m.userData.lugar(feito && anda ? 1 : 0);
+    m.visible = clica && lado && (feito ? lido : anda); m.userData.clica = clica; if (!m.visible) return;
+    const qual = feito ? 'lido' : estagio; m.material = sobre || ligados[estagio] ? selo[qual] : selo.fraco[qual]; m.userData.lugar(0);
   });
 }
 

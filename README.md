@@ -18,10 +18,11 @@ Os livros ficam na pasta `biblioteca`, ao lado de `SDA`. Se ela não existir, o 
 ## O que faz
 
 - **Formatos:** PDF, CBZ, CBR, EPUB, TXT e imagens. O livro vira um objeto 3D com lombada própria para livro, HQ, mangá ou caderno.
-- **Leitura:** caneta, marca-texto, borracha, post-its, textos, lupa e marca-páginas coloridos na lateral ou no topo.
+- **Leitura:** caneta, marca-texto, borracha, post-its, textos, lupa e marca-páginas coloridos na lateral ou no topo. Clicar na folha passa a página; na beirada esquerda, volta.
 - **Capas:** editor com modelos, textos, logo e separação automática das camadas da capa.
 - **Estante:** capas, lombadas, pilhas, carrossel e leitura (uma prateleira por estágio). Segure e arraste um livro para mudar de lugar ou de estágio.
-- **Estágios:** alfinete para os que vai ler, lesminha para em andamento, pausa para pausado, V para concluído.
+- **Estágios:** alfinete para os que vai ler, lesminha para em andamento, pausa para pausado, V para concluído. Os mesmos ícones no cabeçalho filtram a estante.
+- **Calendário de leitura:** páginas terminadas por dia, no seu perfil e no dos amigos, com um jogo da cobrinha que come os dias lidos.
 
 ## Nuvem
 

@@ -103,7 +103,7 @@ export function criarEditor({ ficha, cena, salvar, imagens, carregarCapa, corDaB
   function passar(p) { // cursor e contorno ao passar o mouse
     if (pincel.ativo) return 'crosshair';
     const a = p && alvo(p), k = a?.k || null; if (k !== sobre) { sobre = k; pintar(false); }
-    if (!a) return 'grab'; if (a.tipo !== 'escala') return 'move';
+    if (!a) return 'var(--clica)'; if (a.tipo !== 'escala') return 'move';
     const c = caixa(a.k); return (p[0] < c.x + c.w / 2) === (p[1] < c.y + c.h / 2) ? 'nwse-resize' : 'nesw-resize';
   }
 

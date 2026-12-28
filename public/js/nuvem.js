@@ -1,4 +1,5 @@
 // Painel da nuvem, no jeito do Obsidian Git: o que mudou, preparar, registrar, enviar e baixar.
+import { calendario } from './cobrinha.js';
 import { $, h, bi, icone, trocar, perguntar, avisar } from './dom.js';
 import { descarregar, aoGravar } from './api.js';
 
@@ -131,7 +132,7 @@ export function criarNuvem({ livre, escolher, vitrine }) {
   function abrirMenu() {
     const p = st.perfil, item = (ic, t, f, extra = {}) => h('button', { type: 'button', onclick: () => { menu.hidePopover(); f(); }, ...extra }, icone(ic), t);
     trocar(menu, h('div', { class: 'quem' }, h('span', { class: 'rosto' }, rosto(p || { nome: '?' }, p?.foto && `/api/nuvem/foto?${p.foto}`)), h('div', {}, h('b', {}, p?.nome || 'Conta do GitHub'), p && h('small', {}, '@' + p.login))),
-      item('amigos', 'Amigos', abrirAmigos, { id: 'ver-amigos' }), item('nuvem', 'Abrir no GitHub', () => window.open(st.url, '_blank', 'noopener')),
+      item('duas', 'Minhas leituras', minhasLeituras, { id: 'ver-leituras' }), item('amigos', 'Amigos', abrirAmigos, { id: 'ver-amigos' }), item('nuvem', 'Abrir no GitHub', () => window.open(st.url, '_blank', 'noopener')),
       item('fechar', 'Desconectar', async () => { if (await perguntar({ titulo: 'Desconectar do GitHub?', corpo: [h('p', {}, 'Nada é apagado, nem aqui nem no GitHub.')], ok: 'Desconectar' })) { login = ''; await fazer('desconectar'); abrir(false); } }));
     menu.showPopover(); const r = bola.getBoundingClientRect(); menu.style.top = r.bottom + 8 + 'px'; menu.style.right = Math.max(8, innerWidth - r.right) + 'px';
   }
@@ -143,16 +144,21 @@ export function criarNuvem({ livre, escolher, vitrine }) {
       const v = e.target.checked; liga.disabled = true; recado.hidden = true;
       try { if (v) await publicar(true); else { await pedir('esconder'); } st.publico = v; avisar(v ? 'Sua estante está visível para os amigos.' : 'Sua estante saiu do ar.'); } catch (x) { e.target.checked = !v; recado.textContent = x.message; recado.hidden = false; }
       liga.disabled = false; } });
-    janela(topo, h('label', { class: 'mostrar' }, liga, h('span', {}, h('b', {}, 'Mostrar minha estante'), h('small', {}, 'Publica títulos, autores, capas pequenas e o ponto da leitura num repositório público, o sda-perfil: qualquer pessoa com o endereço consegue ver. Os livros e as anotações não vão.'))), recado, lista);
+    janela(topo, h('label', { class: 'mostrar' }, liga, h('span', {}, h('b', {}, 'Mostrar minha estante'), h('small', {}, 'Publica títulos, autores, capas pequenas, o ponto da leitura e quantas páginas você leu por dia num repositório público, o sda-perfil: qualquer pessoa com o endereço consegue ver. Os livros e as anotações não vão.'))), recado, lista);
     try {
       const { amigos } = await pedir('amigos', { denovo: denovo === true }); if (!lista.isConnected) return;
       trocar(lista, amigos.length ? amigos.map(a => h('button', { type: 'button', class: 'amigo', disabled: !a.vitrine, onclick: () => visitar(a) }, h('span', { class: 'rosto' }, rosto({ nome: a.login }, a.foto)), h('span', {}, h('b', {}, a.login), h('small', {}, a.vitrine ? resumo(a.vitrine.livros) : 'Ainda não mostra a estante')))) : h('p', {}, 'Aqui aparecem as pessoas que você segue no GitHub e que também seguem você.'));
     } catch (e) { trocar(lista, h('p', { class: 'erro', role: 'alert' }, e.message)); }
   }
   const resumo = ls => { const n = ls.filter(l => l.estagio === 'lendo').length; return `${ls.length} ${ls.length === 1 ? 'livro' : 'livros'}${n ? `, ${n} em andamento` : ''}`; };
+  function minhasLeituras() {
+    const p = st.perfil; janela(h('div', { class: 'cab' }, h('span', { class: 'rosto' }, rosto(p || { nome: '?' }, p?.foto && `/api/nuvem/foto?${p.foto}`)), h('h2', {}, 'Minhas leituras'), bi('fechar', 'Fechar', () => d.close())),
+      calendario(vitrine.leituras(), 'Cada página que você terminar conta aqui, no dia em que foi lida.'));
+  }
   function visitar(a) { // só para olhar
     const meus = new Set(vitrine.titulos().map(simples)), ls = a.vitrine.livros;
     janela(h('div', { class: 'cab' }, bi('voltar', 'Voltar aos amigos', () => abrirAmigos()), h('span', { class: 'rosto' }, rosto({ nome: a.login }, a.foto)), h('h2', {}, `Estante de ${a.login}`), bi('fechar', 'Fechar', () => d.close())),
+      calendario(a.vitrine.leituras || {}, `${a.login} ainda não tem páginas registradas.`),
       h('div', { class: 'visita' }, NOMES.map(([e, nome]) => { const seus = ls.filter(l => l.estagio === e); return seus.length && [h('h3', {}, nome, h('small', {}, seus.length)), h('div', { class: 'prateleira' }, seus.map(l => h('figure', {}, l.capa ? h('img', { src: l.capa, alt: '', loading: 'lazy' }) : h('div', { class: 'sem-capa' }, l.titulo), h('figcaption', {}, h('b', {}, l.titulo), h('small', {}, l.autor || (e === 'lido' ? `${l.paginas} páginas` : `página ${l.pagina} de ${l.paginas}`))), meus.has(simples(l.titulo)) && h('em', {}, 'Você também tem'))))]; }).flat().filter(Boolean)));
   }
   let ultima = localStorage.getItem('estante-vitrine') || '';

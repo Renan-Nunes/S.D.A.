@@ -309,7 +309,8 @@ export function criarNuvem(DADOS, listar) {
   const texto = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', inteiro = v => Number.isFinite(v) ? Math.max(0, Math.min(99999, Math.round(v))) : 0;
   function limparVitrine(v) { // veio da internet: só passa o que a tela espera
     if (!v || v.formato !== 1 || !Array.isArray(v.livros)) return null;
-    return { atualizado: inteiro(v.atualizado / 864e5) * 864e5, livros: v.livros.slice(0, 600).filter(l => l && typeof l === 'object').map(l => ({ titulo: texto(l.titulo, 200), autor: texto(l.autor, 120), estagio: ['lendo', 'ler', 'pausado', 'lido'].includes(l.estagio) ? l.estagio : 'ler', paginas: inteiro(l.paginas), pagina: inteiro(l.pagina), capa: typeof l.capa === 'string' && l.capa.length < 90_000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(l.capa) ? l.capa : '' })) };
+    const leituras = Object.fromEntries(Object.entries(v.leituras && typeof v.leituras === 'object' ? v.leituras : {}).filter(([d, n]) => /^\d{4}-\d\d-\d\d$/.test(d) && inteiro(n) > 0).slice(-400).map(([d, n]) => [d, Math.min(5000, inteiro(n))]));
+    return { atualizado: inteiro(v.atualizado / 864e5) * 864e5, leituras, livros: v.livros.slice(0, 600).filter(l => l && typeof l === 'object').map(l => ({ titulo: texto(l.titulo, 200), autor: texto(l.autor, 120), estagio: ['lendo', 'ler', 'pausado', 'lido'].includes(l.estagio) ? l.estagio : 'ler', paginas: inteiro(l.paginas), pagina: inteiro(l.pagina), capa: typeof l.capa === 'string' && l.capa.length < 90_000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(l.capa) ? l.capa : '' })) };
   }
   async function amigos(denovo) {
     if (listaAmigos && !denovo && Date.now() - amigosEm < 6e5) return listaAmigos;

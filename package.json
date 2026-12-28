@@ -1,0 +1,33 @@
+{
+  "name": "estante-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "S.D.A.: estante 3D de livros, HQs e mangás, com anotações, estágio de leitura e nuvem no seu próprio GitHub",
+  "scripts": {
+    "start": "node server.mjs --abrir",
+    "dev": "node --watch server.mjs",
+    "programa": "electron .",
+    "exe": "node montar.mjs",
+    "jxl": "node baixar-jxl.mjs",
+    "postinstall": "node baixar-jxl.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/figtree": "^6.0.0",
+    "@fontsource/anton": "^6.0.1",
+    "@fontsource/bangers": "^6.0.1",
+    "@fontsource/kalam": "^6.0.0",
+    "@fontsource/lora": "^6.0.1",
+    "@gutenye/ocr-models": "^1.4.2",
+    "libarchive.js": "^2.0.2",
+    "onnxruntime-web": "^1.31.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2"
+  },
+  "main": "programa.mjs"
+}

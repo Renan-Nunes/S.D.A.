@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>S.D.A.</title>
+<link rel="icon" href="icone.svg">
+<link rel="stylesheet" href="lib/@fontsource-variable/figtree/wght.css">
+<link rel="stylesheet" href="lib/@fontsource/kalam/400.css">
+<link rel="stylesheet" href="lib/@fontsource/bangers/400.css">
+<link rel="stylesheet" href="lib/@fontsource/anton/400.css">
+<link rel="stylesheet" href="lib/@fontsource/lora/700.css">
+<link rel="stylesheet" href="estilo.css">
+<script type="importmap">{"imports":{
+"three":"./lib/three/build/three.module.js",
+"three/addons/":"./lib/three/examples/jsm/",
+"pdfjs":"./lib/pdfjs-dist/build/pdf.mjs",
+"pdf-lib":"./lib/pdf-lib/dist/pdf-lib.esm.min.js"}}</script>
+</head>
+<body>
+<main id="estante">
+  <canvas id="cena" aria-hidden="true"></canvas>
+  <div id="vinheta"></div>
+  <header id="topo">
+    <h1><img src="caveira.svg" alt="" draggable="false">S.D.A.</h1>
+    <input id="busca" type="search" placeholder="Buscar livro ou HQ" aria-label="Buscar livro ou HQ">
+    <div class="seg" id="modos" role="group" aria-label="Como mostrar os livros">
+      <!-- os modos entram por app.js -->
+    </div>
+    <button id="novo-caderno" class="bt claro">Novo caderno</button>
+    <button id="adicionar" class="bt forte">Adicionar livro</button>
+    <div class="seg" id="atalhos" role="group" aria-label="Nuvem e concluídos">
+      <button id="nuvem" type="button" hidden class="ic" title="Nuvem" aria-label="Nuvem"></button>
+      <button id="ver-lendo" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fora" d="M2.500 19h12.700c3 0 4.800-1.800 4.800-4.800V10M20 10l-2-3.600M20 10l1.700-3.600M5.200 19a6 6 0 119.600-5.200c0 3.200-4.600 4.200-5.900 1.500-.9-2.100 1-3.800 2.500-3"/><path class="dentro" d="M2.500 19h12.700c3 0 4.800-1.800 4.800-4.800V10M20 10l-2-3.600M20 10l1.700-3.600M5.200 19a6 6 0 119.600-5.200c0 3.200-4.600 4.200-5.900 1.500-.9-2.100 1-3.800 2.500-3"/></svg></button>
+      <button id="ver-pausados" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fora" d="M8.500 6v12M15.500 6v12"/><path class="dentro" d="M8.500 6v12M15.500 6v12"/></svg></button>
+      <button id="ver-concluidos" type="button" aria-pressed="false" title="Mostrar concluídos" aria-label="Mostrar concluídos"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fora" d="M5 12.500l4.800 4.800L19 7.200"/><path class="dentro" d="M5 12.500l4.800 4.800L19 7.200"/></svg></button>
+    </div>
+    <button id="perfil" type="button" title="Entrar com o GitHub" aria-label="Entrar com o GitHub"></button>
+    <input id="arquivos" type="file" multiple hidden>
+  </header>
+  <ul id="lista-acessivel" class="so-leitor" aria-label="Livros na estante"></ul>
+  <div id="rotulo" hidden></div>
+  <section id="vazio" hidden>
+    <h2>Sua estante está vazia</h2>
+    <p>Arraste livros, HQs ou mangás para cá (PDF, CBZ, CBR, EPUB), ou crie um caderno em branco para escrever.</p>
+    <button class="bt forte" id="vazio-add">Adicionar livro</button>
+  </section>
+  <aside id="painel-nuvem" aria-label="Nuvem" hidden></aside>
+  <aside id="ficha" class="painel" hidden></aside>
+</main>
+<section id="leitor" hidden></section>
+<div id="soltar" hidden><p>Solte para colocar na estante</p></div>
+<div id="avisos" role="status" aria-live="polite"></div>
+<div id="menu-perfil" popover></div>
+<dialog id="dialogo"></dialog>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

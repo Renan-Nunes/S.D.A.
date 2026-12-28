@@ -125,7 +125,7 @@ export function sombraDeContato(o) {
 }
 export const ajustarSombra = (o, m = o.sombra) => m.scale.set(o.w * 1.35, 1, o.t * 2.6 + .3);
 
-// Selos do livro: o V de concluído e o estágio (lesminha lendo, pausa). Na capa ficam no canto superior esquerdo; na lombada, no pé
+// Selos do livro: o V de concluído e o estágio (alfinete para ler, lesminha lendo, pausa). Na capa ficam no canto superior esquerdo; na lombada, no pé
 let selo;
 export function selos(o) {
   if (!selo) {
@@ -136,7 +136,7 @@ export function selos(o) {
     selo = { geo: new T.CircleGeometry(1, 40),
       lido: face(x => { x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = 5; v(x, 23, '#fff'); x.shadowColor = 'transparent'; v(x, 12, '#689d6a'); }),
       vazio: face(x => { x.globalAlpha = .7; v(x, 23, '#fff'); x.globalAlpha = 1; x.globalCompositeOperation = 'destination-out'; v(x, 13, '#000'); x.globalCompositeOperation = 'source-over'; v(x, 13, 'rgba(20,12,8,.35)'); }),
-      lendo: traco('lesma', '#9d6cb3'), pausado: traco('pausa', '#458588') };
+      lendo: traco('lesma', '#9d6cb3'), pausado: traco('pausa', '#458588'), ler: traco('alfinete', '#d65d0e') };
   }
   o.selos ||= ['feito', 'feito', 'estagio', 'estagio'].map(tipo => { const m = new T.Mesh(selo.geo, selo.vazio); m.visible = false; m.userData = { id: o.livro.id, selo: tipo }; const r = m.raycast; m.raycast = (a, b) => { if (m.visible && m.userData.clica) r.call(m, a, b); }; return m; });
   const r = Math.min(.13, o.t * .48);
@@ -148,7 +148,7 @@ export function selos(o) {
 }
 // qual selo aparece: os ligados no cabeçalho, ou todos os do livro sob o mouse
 export function mostrarSelos(o, estagio, { naLombada, sobre, ligados, clica }) {
-  const anda = estagio === 'lendo' || estagio === 'pausado', lido = estagio === 'lido';
+  const anda = estagio !== 'lido', lido = estagio === 'lido';
   o.selos.forEach((m, i) => {
     const lado = (i % 2 === 1) === naLombada, feito = i < 2;
     m.visible = clica && lado && (feito ? sobre || lido && ligados.lido : anda && (sobre || ligados[estagio])); m.userData.clica = clica; if (!m.visible) return;

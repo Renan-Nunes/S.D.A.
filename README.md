@@ -21,7 +21,7 @@ Os livros ficam na pasta `biblioteca`, ao lado de `SDA`. Se ela não existir, o 
 - **Leitura:** caneta, marca-texto, borracha, post-its, textos, lupa e marca-páginas coloridos na lateral ou no topo.
 - **Capas:** editor com modelos, textos, logo e separação automática das camadas da capa.
 - **Estante:** capas, lombadas, pilhas, carrossel e leitura (uma prateleira por estágio). Segure e arraste um livro para mudar de lugar ou de estágio.
-- **Estágios:** lesminha para em andamento, pausa para pausado, V para concluído.
+- **Estágios:** alfinete para os que vai ler, lesminha para em andamento, pausa para pausado, V para concluído.
 
 ## Nuvem
 

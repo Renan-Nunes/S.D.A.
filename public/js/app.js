@@ -224,7 +224,7 @@ function modoEstante(m) {
 }
 $('#modos').replaceChildren(...MODOS.map(([k, n]) => h('button', { type: 'button', id: 'ver-' + k, title: n, 'aria-label': n, onclick: () => modoEstante(k) }, icone(k), h('span', {}, n))));
 modoEstante(MODOS.some(m => m[0] === localStorage.getItem('estante-modo')) ? localStorage.getItem('estante-modo') : localStorage.getItem('estante-lombadas') ? 'lombadas' : 'capas');
-const SELOS = [['lendo', 'ver-lendo', 'em andamento'], ['pausado', 'ver-pausados', 'pausados'], ['lido', 'ver-concluidos', 'concluídos']];
+const SELOS = [['ler', 'ver-ler', 'para ler'], ['lendo', 'ver-lendo', 'em andamento'], ['pausado', 'ver-pausados', 'pausados'], ['lido', 'ver-concluidos', 'concluídos']];
 const ligados = JSON.parse(localStorage.getItem('estante-selos') || 'null') || { lido: !!localStorage.getItem('estante-concluidos') };
 function verSelos() {
   for (const [k, id, nome] of SELOS) { const b = $('#' + id); b.setAttribute('aria-pressed', String(!!ligados[k])); b.title = `${ligados[k] ? 'Esconder' : 'Mostrar'} ${nome}`; b.setAttribute('aria-label', b.title); }

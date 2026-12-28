@@ -365,7 +365,7 @@ export function criarCena(canvas, acoes) {
       const r = canvas.getBoundingClientRect(); alvoOlhoX = semMovimento.matches ? 0 : ((e.clientX - r.left) / r.width - .5) * .9; acordar();
       const a = acertar(e); sentirBloco(); const o = a && livros.get(a.object.userData.id);
       canvas.style.cursor = desenhando ? acoes.sobreCapa(pontoCapa(a)) : o ? 'var(--clica)' : foco ? 'var(--ponta)' : '';
-      canvas.title = a?.object.userData.selo === 'estagio' ? (acoes.estagioDe(o.livro) === 'lendo' ? 'Lendo. Clique para pausar' : 'Pausado. Clique para voltar a ler') : a?.object.userData.selo ? (o.livro.concluido ? 'Desmarcar concluído' : 'Marcar como concluído') : a?.object.userData.pagina ? `Abrir na página ${a.object.userData.pagina}: ${a.object.userData.nome}` : '';
+      canvas.title = a?.object.userData.selo === 'estagio' ? { lendo: 'Lendo. Clique para pausar', pausado: 'Pausado. Clique para voltar a ler', ler: 'Para ler. Clique para começar' }[acoes.estagioDe(o.livro)] : a?.object.userData.selo ? (o.livro.concluido ? 'Desmarcar concluído' : 'Marcar como concluído') : a?.object.userData.pagina ? `Abrir na página ${a.object.userData.pagina}: ${a.object.userData.nome}` : '';
       if (!foco && (o || null) !== sobre) { sobre = o || null; acordar(); }
   }
   canvas.addEventListener('pointermove', e => {

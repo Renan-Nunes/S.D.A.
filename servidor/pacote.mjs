@@ -13,7 +13,7 @@ const brotli = promisify(zlib.brotliCompress), abrirBrotli = promisify(zlib.brot
 const PARTE = Number(process.env.ESTANTE_PARTE) || 90 * 1024 * 1024; // o GitHub recusa arquivos acima de 100 MB
 const MARCA = Buffer.from('SDA1'), INI = Buffer.from([0xff, 0xd8, 0xff]), FIM = Buffer.from([0xff, 0xd9]);
 const JUNTOS = Math.max(2, Math.min(4, os.cpus().length >> 1)); // deixa o computador livre para o resto
-const pastaJxl = path.join(import.meta.dirname, 'ferramentas', 'jxl').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+const pastaJxl = path.join(import.meta.dirname, '..', 'ferramentas', 'jxl').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
 export const temJxl = () => fs.existsSync(path.join(pastaJxl, 'cjxl.exe'));
 const digital = b => createHash('sha256').update(b).digest('hex');
 

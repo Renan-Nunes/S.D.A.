@@ -6,9 +6,9 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createPackageWithOptions } from '@electron/asar';
 
-const aqui = import.meta.dirname, saida = await fs.mkdtemp(path.join(os.tmpdir(), 'sda-')), destino = path.resolve(process.argv[2] || path.join(aqui, 'SDA'));
+const aqui = path.join(import.meta.dirname, '..'), saida = await fs.mkdtemp(path.join(os.tmpdir(), 'sda-')), destino = path.resolve(process.argv[2] || path.join(aqui, 'SDA'));
 const LIBS = ['three/build/three.module.js', 'three/build/three.core.js', 'three/examples/jsm/environments/RoomEnvironment.js', ...['build/pdf.mjs', 'build/pdf.worker.mjs', 'cmaps', 'standard_fonts', 'wasm', 'iccs'].map(p => 'pdfjs-dist/' + p), 'pdf-lib/dist/pdf-lib.esm.min.js', 'libarchive.js/dist', '@gutenye/ocr-models', '@fontsource', '@fontsource-variable', 'onnxruntime-web/dist/ort.wasm.min.mjs', 'onnxruntime-web/dist/ort-wasm-simd-threaded.mjs', 'onnxruntime-web/dist/ort-wasm-simd-threaded.wasm'].map(l => '/node_modules/' + l);
-const RAIZ = ['/public', '/server.mjs', '/nuvem.mjs', '/pacote.mjs', '/ferramentas', '/programa.mjs', '/package.json', '/estante.ico', '/node_modules'];
+const RAIZ = ['/public', '/servidor', '/programa', '/ferramentas/jxl', '/ferramentas/git', '/package.json', '/node_modules'];
 const dentro = (p, l) => p === l || p.startsWith(l + '/');
 try {
   const usa = p => { // só o que o app usa: a biblioteca nunca entra
@@ -22,6 +22,7 @@ try {
   await fs.cp(electron, pasta, { recursive: true });
   await fs.rename(path.join(pasta, 'electron.exe'), path.join(pasta, 'SDA.exe')); await fs.rm(path.join(pasta, 'resources', 'default_app.asar'), { force: true });
   for (const f of await fs.readdir(path.join(pasta, 'locales'))) if (!/^(pt-BR|en-US)\.pak$/.test(f)) await fs.rm(path.join(pasta, 'locales', f));
+  await fs.copyFile(path.join(aqui, 'programa', 'estante.ico'), path.join(pasta, 'SDA.ico')); // para os atalhos
   await createPackageWithOptions(app, path.join(pasta, 'resources', 'app.asar'), { unpackDir: 'ferramentas' });
   const digital = async f => createHash('sha256').update(await fs.readFile(f)).digest('hex');
   if (await digital(path.join(pasta, 'SDA.exe')) !== await digital(path.join(electron, 'electron.exe'))) throw new Error('O executável saiu diferente do original.');

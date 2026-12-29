@@ -2,6 +2,7 @@
 import { calendario } from './cobrinha.js';
 import { $, h, bi, icone, trocar, perguntar, avisar } from './dom.js';
 import { descarregar, aoGravar } from './api.js';
+import { criarEntrada } from './entrada.js';
 
 async function pedir(acao, dados = {}) {
   const r = await fetch('/api/nuvem' + (acao ? '/' + acao : ''), acao ? { method: 'POST', body: JSON.stringify(dados) } : {});
@@ -11,14 +12,14 @@ async function pedir(acao, dados = {}) {
 const quando = t => { if (!t) return 'ainda não'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'agora mesmo' : m < 60 ? `há ${m} min` : new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); };
 const PADRAO = 'backup da estante: {{date}}';
 const dataHora = () => new Date().toLocaleString('sv-SE'); // 2026-12-28 21:40:05, como no Obsidian
-const TIPOS = { 'livro.json': 'leitura e capa', 'anotacoes.json': 'anotações', 'livro.pdf': 'PDF', 'livro.sda': 'PDF compactado' };
+const TIPOS = { 'livro.json': 'leitura e capa', 'anotacoes.json': 'anotações', 'livro.pdf': 'PDF', 'livro.sda': 'PDF compactado', 'resumo.md': 'resumo' };
 const mb = n => (n / 1e6).toFixed(n < 1e7 ? 1 : 0).replace('.', ',');
 const tipo = p => { const n = p.split('/').pop(); return TIPOS[n.replace(/\.\d\d$/, '')] || (n.startsWith('capa-') ? 'imagem da capa' : n); };
 const LETRAS = { M: 'alterado', A: 'novo', U: 'novo', D: 'tirado' };
 
 export function criarNuvem({ livre, escolher, vitrine }) {
   const botao = $('#nuvem'), bola = $('#perfil'), menu = $('#menu-perfil'), painel = $('#painel-nuvem'), d = $('#dialogo');
-  let st = { conectado: false }, espera, olhar, novidade = false, indo = false, antes = '', erro = '', login = '', publico = '', nome = 'minha-estante', link = '', quem = '', arvore = !!localStorage.getItem('estante-git-arvore');
+  let st = { conectado: false }, espera, olhar, novidade = false, indo = false, antes = '', erro = '', arvore = !!localStorage.getItem('estante-git-arvore');
   const fechados = new Set();
   const campoMsg = h('input', { id: 'git-mensagem', 'aria-label': 'Mensagem do registro', value: localStorage.getItem('estante-git-mensagem') ?? PADRAO, autocomplete: 'off', oninput: e => localStorage.setItem('estante-git-mensagem', e.target.value), onkeydown: e => { if (e.key === 'Enter') registrar(); } });
   const mensagem = () => (campoMsg.value.trim() || PADRAO).replaceAll('{{date}}', dataHora());
@@ -37,8 +38,8 @@ export function criarNuvem({ livre, escolher, vitrine }) {
   async function fazer(acao, dados = {}, silencio) {
     if (indo) return; indo = true; erro = ''; marcar();
     const olho = setInterval(async () => { try { st.etapa = (await pedir()).etapa; pinta(); } catch { /* tenta de novo */ } }, 900);
-    try { await descarregar(); const r = await pedir(acao, dados); novidade ||= !!r.mudou; if (st.publico && ['sincronizar', 'enviar'].includes(acao)) publicar().catch(console.error); return r; }
-    catch (e) { if (silencio) console.error(e); else { erro = e.message; publico = e.publico ? link : ''; } }
+    try { await descarregar(); if (dados.publica || st.publica && ['sincronizar', 'registrar'].includes(acao)) dados = { ...dados, vitrine: await vitrine.montar() }; const r = await pedir(acao, dados); novidade ||= !!r.mudou; return r; }
+    catch (e) { if (silencio) console.error(e); else { erro = e.cancelado ? '' : e.message; if (e.publico) return { publico: true }; } }
     finally { clearInterval(olho); indo = false; await ver(); recarregar(); }
   }
   const agendarEnvio = (ms = 45_000) => { if (!st.auto) return; clearTimeout(espera); espera = setTimeout(() => livre() && !indo ? fazer('sincronizar', { silencio: true }, true) : agendarEnvio(5000), ms); };
@@ -87,38 +88,24 @@ export function criarNuvem({ livre, escolher, vitrine }) {
         st.tarefa && h('div', { class: 'g-tarefa', role: 'status' }, `${st.tarefa.oque} “${st.tarefa.titulo}”`, h('progress', { value: st.tarefa.parte, max: 1 })),
         ...(st.compactos || []).filter(c => c.de).map(c => h('p', {}, `“${c.titulo}” sobe compactado: ${mb(c.de)} → ${mb(c.para)} MB. Em outro computador volta idêntico.`)),
         st.fora?.length > 0 && h('p', { class: 'erro' }, `Não deu para preparar para o GitHub: ${st.fora.join(', ')}.`),
-        h('label', {}, h('input', { type: 'checkbox', id: 'git-auto', checked: !!st.auto, disabled: indo, 'data-k': 'auto', onchange: e => fazer('auto', { ligado: e.target.checked }) }), 'Sincronizar sozinho'),
-        h('p', {}, `Último envio: ${quando(st.ultimo)}`)),
+        h('label', {}, h('input', { type: 'checkbox', id: 'git-auto', checked: !!st.auto, disabled: indo, 'data-k': 'auto', onchange: e => fazer('auto', { ligado: e.target.checked }) }), 'Guardar sozinha'),
+        h('p', {}, `Estante ${!st.publica ? 'privada' : st.completa ? 'pública: qualquer pessoa vê tudo, inclusive os livros' : 'pública: livros, anotações e resumos ficam só aqui'}. Último envio: ${quando(st.ultimo)}`)),
     ];
   }
 
-  // ---------- Conexão ----------
-  const campo = (rotulo, valor, por, extra = {}) => h('label', { class: 'campo' }, rotulo, h('input', { value: valor, oninput: e => por(e.target.value.trim()), autocomplete: 'off', spellcheck: false, ...extra }));
-  function conexao() {
-    if (indo) return h('div', { class: 'nuvem' }, h('p', { role: 'status' }, st.etapa ? st.etapa + '…' : login ? 'Conectando…' : 'Autorize na janela do GitHub que abriu no navegador.'), h('p', {}, 'O primeiro envio pode levar alguns minutos, porque os livros sobem inteiros.'));
-    if (login) return h('div', { class: 'nuvem' }, h('p', {}, 'Conta do GitHub: ', h('b', {}, login), '. Vou criar um repositório privado, que só você vê, e enviar seus livros para ele.'),
-      campo('Nome do repositório', nome, v => { nome = v; }, { id: 'nuvem-nome' }),
-      h('button', { class: 'bt forte', id: 'nuvem-criar', onclick: () => fazer('criar', { nome, conta: login }) }, 'Criar e enviar'),
-      h('button', { class: 'bt linha', onclick: () => { login = ''; pinta(); } }, 'Usar outra conta'));
-    return h('div', { class: 'nuvem' }, h('p', {}, 'Guarde livros, anotações e o estágio de cada leitura num repositório privado do GitHub. Em outro computador, é só conectar.'),
-      h('button', { class: 'bt forte', id: 'nuvem-conectar', onclick: async () => { const r = await fazer('conta', { conta: quem }); if (r) { login = r.login; pinta(); } } }, 'Conectar com o GitHub'),
-      publico && h('button', { class: 'bt perigo', onclick: () => fazer('conectar', { url: publico, publicoOk: true }) }, 'Usar mesmo sendo público'),
-      h('details', { open: !!(link || quem) }, h('summary', {}, 'Já tenho um repositório ou outra conta'),
-        campo('Endereço do repositório', link, v => { link = v; }, { placeholder: 'https://github.com/seu-nome/minha-estante', id: 'nuvem-link' }),
-        h('button', { class: 'bt linha', id: 'nuvem-usar', onclick: () => fazer('conectar', { url: link }) }, 'Usar este repositório'),
-        campo('Nome da conta, para entrar com outra', quem, v => { quem = v; })));
-  }
+  const entrada = criarEntrada({ pedir, fazer, estado: () => st, erro: () => erro, ocupado: () => indo, painel: () => abrir(true), limpar: () => { erro = ''; } });
 
   function pinta(forcar) {
-    if (painel.hidden) return;
-    const chave = JSON.stringify([st, indo, erro, login, publico, arvore]); if (!forcar && chave === antes) return; antes = chave;
+    entrada.pinta(); if (painel.hidden) return;
+    const chave = JSON.stringify([st, indo, erro, arvore]); if (!forcar && chave === antes) return; antes = chave;
     const foco = painel.contains(document.activeElement) && (document.activeElement === campoMsg ? campoMsg : document.activeElement.dataset.k), rolo = painel.scrollTop, sel = campoMsg.selectionStart;
     trocar(painel, h('div', { class: 'cab' }, h('h2', {}, 'Nuvem'), bi('fechar', 'Fechar', () => abrir(false))),
-      (erro || st.conectado && st.erro) && h('p', { class: 'erro', role: 'alert' }, erro || st.erro), ...(st.conectado ? controle() : [conexao()]));
+      (erro || st.conectado && st.erro) && h('p', { class: 'erro', role: 'alert' }, erro || st.erro), ...controle());
     painel.scrollTop = rolo;
     if (foco === campoMsg) { campoMsg.focus(); campoMsg.setSelectionRange(sel, sel); } else if (foco) painel.querySelector(`[data-k="${CSS.escape(foco)}"]`)?.focus();
   }
   function abrir(v) {
+    if (v && !st.conectado) return entrada.abrir();
     painel.hidden = !v; $('#estante').classList.toggle('com-nuvem', v); botao.setAttribute('aria-expanded', String(v)); localStorage.setItem('estante-git-aberto', v ? '1' : '');
     if (v) { pinta(true); if (!indo) ver(); } else (st.conectado ? botao : bola).focus({ focusVisible: false });
   }
@@ -133,22 +120,26 @@ export function criarNuvem({ livre, escolher, vitrine }) {
     const p = st.perfil, item = (ic, t, f, extra = {}) => h('button', { type: 'button', onclick: () => { menu.hidePopover(); f(); }, ...extra }, icone(ic), t);
     trocar(menu, h('div', { class: 'quem' }, h('span', { class: 'rosto' }, rosto(p || { nome: '?' }, p?.foto && `/api/nuvem/foto?${p.foto}`)), h('div', {}, h('b', {}, p?.nome || 'Conta do GitHub'), p && h('small', {}, '@' + p.login))),
       item('duas', 'Minhas leituras', minhasLeituras, { id: 'ver-leituras' }), item('amigos', 'Amigos', abrirAmigos, { id: 'ver-amigos' }), item('nuvem', 'Abrir no GitHub', () => window.open(st.url, '_blank', 'noopener')),
-      item('fechar', 'Desconectar', async () => { if (await perguntar({ titulo: 'Desconectar do GitHub?', corpo: [h('p', {}, 'Nada é apagado, nem aqui nem no GitHub.')], ok: 'Desconectar' })) { login = ''; await fazer('desconectar'); abrir(false); } }));
+      item('fechar', 'Desconectar', async () => { if (await perguntar({ titulo: 'Desconectar do GitHub?', corpo: [h('p', {}, 'Nada é apagado, nem aqui nem no GitHub.')], ok: 'Desconectar' })) { await fazer('desconectar'); abrir(false); } }));
     menu.showPopover(); const r = bola.getBoundingClientRect(); menu.style.top = r.bottom + 8 + 'px'; menu.style.right = Math.max(8, innerWidth - r.right) + 'px';
   }
   const NOMES = [['lendo', 'Lendo'], ['pausado', 'Pausados'], ['ler', 'Para ler'], ['lido', 'Lidos']], simples = s => s.normalize('NFD').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
   function janela(...filhos) { d.classList.add('larga'); d.replaceChildren(h('div', { class: 'social' }, ...filhos.flat().filter(Boolean))); d.onclose = () => { d.classList.remove('larga'); recarregar(); }; if (!d.open) d.showModal(); }
   async function abrirAmigos(denovo) {
     const topo = h('div', { class: 'cab' }, h('h2', {}, 'Amigos'), bi('fechar', 'Fechar', () => d.close())), lista = h('div', { class: 'amigos' }, h('p', { role: 'status' }, 'Procurando seus amigos no GitHub…')), recado = h('p', { class: 'erro', role: 'alert', hidden: true });
-    const liga = h('input', { type: 'checkbox', id: 'mostrar-estante', checked: !!st.publico, onchange: async e => {
-      const v = e.target.checked; liga.disabled = true; recado.hidden = true;
-      try { if (v) await publicar(true); else { await pedir('esconder'); } st.publico = v; avisar(v ? 'Sua estante está visível para os amigos.' : 'Sua estante saiu do ar.'); } catch (x) { e.target.checked = !v; recado.textContent = x.message; recado.hidden = false; }
-      liga.disabled = false; } });
-    janela(topo, h('label', { class: 'mostrar' }, liga, h('span', {}, h('b', {}, 'Mostrar minha estante'), h('small', {}, 'Publica títulos, autores, capas pequenas, o ponto da leitura e quantas páginas você leu por dia num repositório público, o sda-perfil: qualquer pessoa com o endereço consegue ver. Os livros e as anotações não vão.'))), recado, lista);
+    const aviso = h('div', { class: 'mostrar' }, h('span', {}, h('b', {}, st.publica ? 'Sua estante é pública' : 'Sua estante é privada'), h('small', {}, !st.publica ? 'Os amigos não veem a sua estante.' : st.completa ? 'Os amigos veem a sua estante. No GitHub, qualquer pessoa vê tudo: livros, anotações e resumos também.' : 'Os amigos veem capas, títulos, marcadores e o ponto da leitura. Livros, anotações e resumos não saem deste computador.')), h('button', { type: 'button', class: 'bt linha', id: 'mudar-visao', onclick: () => mudarVisao() }, st.publica ? 'Tornar privada' : 'Tornar pública'));
+    const antiga = st.antiga && h('div', { class: 'mostrar' }, h('span', {}, h('b', {}, 'A vitrine antiga ainda está no ar'), h('small', {}, 'É o repositório sda-perfil, de antes. Ele não é mais atualizado.')), h('button', { type: 'button', class: 'bt linha', id: 'tirar-antiga', onclick: async e => { e.target.disabled = true; try { await pedir('esconder'); st.antiga = false; antiga.remove(); avisar('A vitrine antiga saiu do ar.'); } catch (x) { e.target.disabled = false; recado.textContent = x.message; recado.hidden = false; } } }, 'Tirar do ar'));
+    janela(topo, aviso, antiga, recado, lista);
     try {
       const { amigos } = await pedir('amigos', { denovo: denovo === true }); if (!lista.isConnected) return;
-      trocar(lista, amigos.length ? amigos.map(a => h('button', { type: 'button', class: 'amigo', disabled: !a.vitrine, onclick: () => visitar(a) }, h('span', { class: 'rosto' }, rosto({ nome: a.login }, a.foto)), h('span', {}, h('b', {}, a.login), h('small', {}, a.vitrine ? resumo(a.vitrine.livros) : 'Ainda não mostra a estante')))) : h('p', {}, 'Aqui aparecem as pessoas que você segue no GitHub e que também seguem você.'));
+      trocar(lista, amigos.length ? amigos.map(a => h('button', { type: 'button', class: 'amigo', disabled: !a.vitrine, onclick: () => visitar(a) }, h('span', { class: 'rosto' }, rosto({ nome: a.login }, a.foto)), h('span', {}, h('b', {}, a.login), h('small', {}, a.vitrine ? resumo(a.vitrine.livros) : 'Sem estante pública')))) : h('p', {}, 'Aqui aparecem as pessoas que você segue no GitHub e que também seguem você.'));
     } catch (e) { trocar(lista, h('p', { class: 'erro', role: 'alert' }, e.message)); }
+  }
+  async function mudarVisao() {
+    const vai = !st.publica; await new Promise(ok => { d.addEventListener('close', ok, { once: true }); d.close(); });
+    const r = await perguntar(vai ? { titulo: 'Tornar a estante pública?', ok: 'Tornar pública', corpo: [h('p', {}, 'O repositório é o mesmo, só muda quem pode ver. Os amigos passam a ver a sua estante.'), h('p', {}, h('b', {}, 'Tudo o que está nele fica aberto para qualquer pessoa: '), 'livros inteiros, anotações, resumos e o histórico. Livros com direito autoral podem render denúncia. Dá para voltar a privada, mas o que já foi copiado não volta.')] }
+      : { titulo: 'Tornar a estante privada?', ok: 'Tornar privada', corpo: [h('p', {}, 'O repositório é o mesmo, só muda quem pode ver. Os amigos deixam de ver, e livros, anotações e resumos sobem só para você.')] });
+    if (!r) return; abrir(true); if (await fazer('tornar', { publica: vai })) avisar(vai ? 'Sua estante está visível para os amigos.' : 'Sua estante agora é privada.');
   }
   const resumo = ls => { const n = ls.filter(l => l.estagio === 'lendo').length; return `${ls.length} ${ls.length === 1 ? 'livro' : 'livros'}${n ? `, ${n} em andamento` : ''}`; };
   async function minhasLeituras() {
@@ -162,11 +153,8 @@ export function criarNuvem({ livre, escolher, vitrine }) {
       calendario(a.vitrine.leituras || {}, `${a.login} ainda não tem páginas registradas.`),
       h('div', { class: 'visita' }, NOMES.map(([e, nome]) => { const seus = ls.filter(l => l.estagio === e); return seus.length && [h('h3', {}, nome, h('small', {}, seus.length)), h('div', { class: 'prateleira' }, seus.map(l => h('figure', {}, l.capa ? h('img', { src: l.capa, alt: '', loading: 'lazy' }) : h('div', { class: 'sem-capa' }, l.titulo), h('figcaption', {}, h('b', {}, l.titulo), h('small', {}, l.autor || (e === 'lido' ? `${l.paginas} páginas` : `página ${l.pagina} de ${l.paginas}`))), meus.has(simples(l.titulo)) && h('em', {}, 'Você também tem'))))]; }).flat().filter(Boolean)));
   }
-  let ultima = localStorage.getItem('estante-vitrine') || '';
-  async function publicar(forcar) { const v = await vitrine.montar(), chave = String(JSON.stringify(v).split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)); if (!forcar && chave === ultima) return; await pedir('publicar', { vitrine: v }); localStorage.setItem('estante-vitrine', ultima = chave); }
-
-  bola.addEventListener('click', () => { if (!st.conectado) abrir(painel.hidden); else abrirMenu(); });
+  bola.addEventListener('click', () => { if (!st.conectado) entrada.abrir(); else abrirMenu(); });
+  $('#vazio-entrar').addEventListener('click', () => entrada.abrir());
   botao.addEventListener('click', () => abrir(painel.hidden));
-  if (localStorage.getItem('estante-git-aberto')) abrir(true);
-  ver().then(() => { if (st.conectado) fazer(st.auto ? 'sincronizar' : 'verificar', { silencio: true }, true); }); // ao abrir, vê se veio algo de outro computador
+  ver().then(() => { if (st.conectado && localStorage.getItem('estante-git-aberto')) abrir(true); $('#vazio').classList.toggle('sem-conta', !st.conectado); if (st.conectado) fazer(st.auto ? 'sincronizar' : 'verificar', { silencio: true }, true); }); // ao abrir, vê se veio algo de outro computador
 }

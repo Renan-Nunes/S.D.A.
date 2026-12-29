@@ -18,10 +18,13 @@ else {
   app.whenReady().then(iniciar).catch(e => { dialog.showErrorBox('S.D.A.', `Não foi possível abrir a estante.\n\n${e.message}`); app.exit(1); });
 }
 
-function pastaDosLivros() { // ao lado do programa; se ele foi levado para outro lugar, em Documentos
+function pastaDosLivros() { // ao lado do programa; se não houver, a última que ele usou; na primeira vez, Documentos\SDA
   if (process.env.ESTANTE_DADOS) return process.env.ESTANTE_DADOS;
-  const aqui = app.isPackaged ? path.dirname(process.execPath) : app.getAppPath();
-  return [aqui, path.dirname(aqui)].map(p => path.join(p, 'biblioteca')).find(p => fs.existsSync(p)) || path.join(app.getPath('documents'), 'SDA');
+  const aqui = app.isPackaged ? path.dirname(process.execPath) : app.getAppPath(), guarda = path.join(app.getPath('userData'), 'pasta.json');
+  let usada; try { usada = JSON.parse(fs.readFileSync(guarda, 'utf8')).pasta; } catch { /* primeira vez */ }
+  const pasta = [path.join(aqui, 'biblioteca'), path.join(path.dirname(aqui), 'biblioteca'), usada].find(p => p && fs.existsSync(p)) || path.join(app.getPath('documents'), 'SDA');
+  try { fs.writeFileSync(guarda, JSON.stringify({ pasta })); } catch { /* só não lembra */ }
+  return pasta;
 }
 const livre = porta => new Promise(ok => { const s = net.createServer().once('error', () => ok(false)).once('listening', () => s.close(() => ok(true))).listen(porta, '127.0.0.1'); });
 
@@ -29,7 +32,7 @@ async function iniciar() {
   let porta = Number(process.env.ESTANTE_PORTA) || 4760; while (!await livre(porta)) porta++; // porta fixa: as preferências ficam presas a ela
   process.env.ESTANTE_PORTA = porta; process.env.ESTANTE_DADOS = pastaDosLivros();
   session.defaultSession.setPermissionRequestHandler((_, tipo, ok) => ok(['fullscreen', 'clipboard-sanitized-write', 'fileSystem'].includes(tipo)));
-  servidor = await import('./server.mjs');
+  servidor = await import('../servidor/servidor.mjs');
   servidor.ganchos.pdf = gerarPdf;
   await new Promise(ok => { servidor.ganchos.pronto = ok; fetch(`http://127.0.0.1:${porta}/`).then(ok, () => {}); });
   url = `http://localhost:${porta}/`; abrir();
@@ -37,7 +40,7 @@ async function iniciar() {
 
 function abrir() {
   const guarda = path.join(app.getPath('userData'), 'janela.json'); let m = {}; try { m = JSON.parse(fs.readFileSync(guarda, 'utf8')); } catch { /* primeira vez */ }
-  const j = janela = new BrowserWindow({ width: m.width || 1360, height: m.height || 860, minWidth: 420, minHeight: 520, title: 'S.D.A.', backgroundColor: '#1d2021', show: false, icon: path.join(app.getAppPath(), 'estante.ico'), webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false } });
+  const j = janela = new BrowserWindow({ width: m.width || 1360, height: m.height || 860, minWidth: 420, minHeight: 520, title: 'S.D.A.', backgroundColor: '#1d2021', show: false, icon: path.join(import.meta.dirname, 'estante.ico'), webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false } });
   if (m.maximizada) j.maximize();
   j.once('ready-to-show', () => j.show());
   const w = j.webContents;

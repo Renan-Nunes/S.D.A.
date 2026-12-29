@@ -10,6 +10,7 @@ import { detectar, corViva, VERSAO } from './deteccao.js';
 import { abrirLeitor } from './leitor.js';
 import { criarEditor } from './editor.js';
 import { criarNuvem } from './nuvem.js';
+import { criarNotas } from './notas.js';
 
 let livros = [], escolhido = null, abrindo = false;
 const ficha = $('#ficha'), rotulo = $('#rotulo');
@@ -33,9 +34,10 @@ const imagens = new Map(); // id -> {pagina, imagem}
 new EventSource('/api/vivo'); // enquanto a janela existe, o servidor fica ligado
 
 let cena;
+const notas = criarNotas({ livros: () => livros, irPara: id => { if (!abrindo && !editor.aberto) escolher(id); }, mudou: () => { cena?.redesenhar(); const b = $('#ver-resumo'); if (b && escolhido) b.textContent = notas.tem(escolhido) ? 'Ver resumo' : 'Escrever resumo'; } });
 try {
   cena = criarCena($('#cena'), {
-    recarregar, estagios: ESTAGIOS, estagioDe, reordenar, alternar: id => { const l = achar(id); mudarEstagio(l, estagioDe(l) === 'lendo' ? 'pausado' : 'lendo'); },
+    notas: l => notas.posicionar(l), recarregar, estagios: ESTAGIOS, estagioDe, reordenar, alternar: id => { const l = achar(id); mudarEstagio(l, estagioDe(l) === 'lendo' ? 'pausado' : 'lendo'); },
     escolher, voltar, concluir: id => marcarConcluido(achar(id)), abrir: (id, pagina) => abrir(id, pagina),
     rotulo(l, x, y, larg, alt) {
       rotulo.hidden = !l; if (!l) return;
@@ -65,6 +67,7 @@ function mostrar() {
   cena.definir(lista);
   const v = $('#vazio'); v.hidden = !!lista.length;
   if (!lista.length) {
+    v.classList.toggle('inicio', !q && !filtra);
     v.querySelector('h2').textContent = q ? 'Nada com esse nome' : filtra ? 'Nenhum livro neste filtro' : 'Sua estante está vazia';
     v.querySelector('p').textContent = q ? 'Confira a busca ou adicione o livro que falta.' : filtra ? 'Clique de novo no ícone marcado lá em cima para ver todos.' : 'Arraste livros, HQs ou mangás para cá (PDF, CBZ, CBR, EPUB), ou crie um caderno em branco para escrever.';
   }
@@ -182,6 +185,7 @@ function mostrarFicha(l) {
     h('button', { class: 'bt forte largo', id: 'abrir-livro', onclick: () => abrir(l.id) }, l.ultimaPagina > 1 ? `Continuar na página ${l.ultimaPagina}` : 'Abrir livro'),
     l.ultimaPagina > 1 && h('button', { class: 'bt linha largo', onclick: () => abrir(l.id, 1) }, 'Abrir do começo'),
     h('div', { class: 'seg estagios', role: 'group', 'aria-label': 'Estágio da leitura' }, ESTAGIOS.map(([e, n]) => h('button', { type: 'button', id: e === 'lido' ? 'concluido' : 'estagio-' + e, 'aria-pressed': String(estagioDe(l) === e), onclick: ev => { mudarEstagio(l, e); const id = ev.currentTarget.id; mostrarFicha(l); $('#' + id).focus({ focusVisible: false }); } }, n))),
+    h('button', { class: 'bt linha largo', id: 'ver-resumo', onclick: () => notas.abrir(l) }, notas.tem(l.id) ? 'Ver resumo' : 'Escrever resumo'),
     h('h3', {}, 'Marcadores'),
     l.marcadores.length ? h('ul', { class: 'marcas' }, l.marcadores.map(m => h('li', {}, h('button', { class: 'ir', onclick: () => abrir(l.id, m.pagina) }, h('i', { class: 'fita', style: { background: m.cor } }), h('span', {}, m.nome), h('b', {}, `p. ${m.pagina}`)))))
       : h('p', { class: 'sub' }, 'Marque páginas durante a leitura. Elas viram adesivos coloridos no livro e abrem direto daqui.'),
@@ -218,7 +222,7 @@ async function abrir(id, pagina) {
     cena.ativar(false);
   } catch (e) {
     console.error(e); abrindo = false; $('#leitor').hidden = true; cena.fechar(); mostrarFicha(l); enquadrar();
-    avisar('Não foi possível abrir este livro. Confira se o arquivo ainda está na pasta biblioteca.', true);
+    avisar('Não foi possível abrir este livro. Se a estante é pública, o arquivo só existe no computador onde ele foi adicionado.', true);
   }
 }
 
@@ -246,7 +250,7 @@ $('#busca').addEventListener('input', mostrar);
 $('#novo-caderno').addEventListener('click', novoCaderno);
 for (const s of ['#adicionar', '#vazio-add']) $(s).addEventListener('click', () => $('#arquivos').click());
 $('#arquivos').addEventListener('change', async e => { const fs = [...e.target.files]; e.target.value = ''; await adicionar(fs); });
-addEventListener('keydown', e => { if (!abrindo && !$('#dialogo').open && editor.tecla(e)) return; if (!abrindo && !escolhido && !$('#dialogo').open && !e.target.matches('input,select,textarea')) { const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (n && cena.girar(n)) return; if (e.key === 'Enter' && e.target === document.body && cena.escolherCentro()) return; }
+addEventListener('keydown', e => { if (!abrindo && !$('#dialogo').open && editor.tecla(e)) return; if (!abrindo && !escolhido && !$('#dialogo').open && !e.target.matches('input,select,textarea') && !e.target.closest('#notas')) { const n = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (n && cena.girar(n)) return; if (e.key === 'Enter' && e.target === document.body && cena.escolherCentro()) return; }
   if (e.key === 'Escape' && escolhido && !abrindo && !$('#dialogo').open) { if ($('#capa-pronta')) concluir(achar(escolhido)); else voltar(); } });
 let dentro = 0;
 const temArquivo = e => [...e.dataTransfer.types].includes('Files');
@@ -264,6 +268,7 @@ try {
     if (m && achar(m[1])) abrir(m[1], Number(m[2]) || undefined);
   };
   addEventListener('hashchange', abrirLink); abrirLink();
+  notas.carregar();
   for (const l of livros) { await carregarCapa(l); aliviar(l.id); }
   const vitrine = { titulos: () => livros.map(l => l.titulo), // o que os amigos podem ver: nada de PDF nem de anotação
     async montar() { const r = []; for (const l of [...livros]) { const c = document.createElement('canvas'), tinha = imagens.has(l.id), g = await carregarImagens(l); desenharCapa(c, l, g[l.capa.base] || null, 200, { logo: g.logo, pecas: g.pecas }); r.push({ titulo: l.titulo, autor: l.autor || '', estagio: estagioDe(l), paginas: l.paginas, pagina: l.ultimaPagina || 1, capa: c.toDataURL('image/jpeg', .72) }); if (!tinha) aliviar(l.id); } return { livros: r }; } };

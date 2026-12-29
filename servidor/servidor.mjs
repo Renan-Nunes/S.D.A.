@@ -1,4 +1,4 @@
-// Servidor local da Estante: entrega o app e guarda os livros em ./biblioteca (um diretório por livro).
+// Servidor local da Estante: entrega a tela (public) e guarda os livros em ./biblioteca (um diretório por livro).
 import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { criarNuvem } from './nuvem.mjs';
 
 export const ganchos = {}; // o programa (.exe) troca o Chrome pela própria janela para gerar PDF
-const RAIZ = path.dirname(fileURLToPath(import.meta.url));
+const RAIZ = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DADOS = path.resolve(process.env.ESTANTE_DADOS || path.join(RAIZ, 'biblioteca'));
 const LIXEIRA = path.join(DADOS, '_lixeira');
 const PORTA = Number(process.env.ESTANTE_PORTA || 4747);
@@ -20,9 +20,9 @@ const URL_APP = `http://localhost:${PORTA}/`;
 const TIPOS = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.pdf': 'application/pdf',
-  '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.wasm': 'application/wasm',
+  '.md': 'text/plain; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.wasm': 'application/wasm',
 };
-const ARQUIVOS = new Set(['livro.json', 'livro.pdf', 'anotacoes.json', 'capa-original.jpg', 'capa-imagem.jpg', 'capa-logo.png', 'capa-arte.jpg', 'capa-pecas.png']);
+const ARQUIVOS = new Set(['livro.json', 'livro.pdf', 'anotacoes.json', 'capa-original.jpg', 'capa-imagem.jpg', 'capa-logo.png', 'capa-arte.jpg', 'capa-pecas.png', 'resumo.md']);
 const ID = /^[a-z0-9-]{8,40}$/;
 const HOSTS = new Set([`localhost:${PORTA}`, `127.0.0.1:${PORTA}`]);
 
@@ -115,10 +115,14 @@ const servidor = http.createServer(async (req, res) => {
     if (rota === '/api/livros' && req.method === 'GET')
       return responder(res, 200, JSON.stringify(await listar()), TIPOS['.json']);
 
+    if (rota === '/api/resumos' && req.method === 'GET') { // só o começo de cada nota, para mostrar na estante
+      const r = {}; for (const d of await fsp.readdir(DADOS)) if (ID.test(d)) { const x = await fsp.readFile(path.join(DADOS, d, 'resumo.md'), 'utf8').catch(() => ''); if (x.trim()) r[d] = x.slice(0, 700); }
+      return responder(res, 200, JSON.stringify(r), TIPOS['.json']);
+    }
     if (rota === '/api/nuvem' && req.method === 'GET') return responder(res, 200, JSON.stringify(await nuvem.estado()), TIPOS['.json']);
     if (rota === '/api/nuvem/foto' && req.method === 'GET') { const f = await fsp.readFile(nuvem.foto).catch(() => null); return f ? responder(res, 200, f, f[0] === 0x89 ? 'image/png' : 'image/jpeg') : responder(res, 404, 'Sem foto'); }
     if (rota.startsWith('/api/nuvem/') && req.method === 'POST') {
-      let corpo = ''; for await (const p of req) if ((corpo += p).length > (rota.endsWith('/publicar') ? 2e7 : 4000)) return responder(res, 413, 'Pedido grande demais');
+      let corpo = ''; for await (const p of req) if ((corpo += p).length > 2e7) return responder(res, 413, 'Pedido grande demais');
       try { return responder(res, 200, JSON.stringify(await nuvem.pedir(rota.slice(11), JSON.parse(corpo || '{}'))), TIPOS['.json']); }
       catch (e) { return responder(res, e.codigo || 500, JSON.stringify({ erro: e.message, ...e.extra }), TIPOS['.json']); }
     }
@@ -135,6 +139,10 @@ const servidor = http.createServer(async (req, res) => {
       }
       if (!ARQUIVOS.has(nome)) return responder(res, 404, 'Não encontrado');
       const alvo = path.join(DADOS, id, nome);
+      if (nome === 'resumo.md' && req.method === 'PUT' && req.headers['content-length'] === '0') { // nota apagada: vai para a lixeira
+        await fsp.mkdir(LIXEIRA, { recursive: true }); await fsp.rename(alvo, path.join(LIXEIRA, `resumo-${id}-${Date.now()}.md`)).catch(e => { if (e.code !== 'ENOENT') throw e; });
+        return responder(res, 204);
+      }
       if (req.method === 'PUT') { await gravar(req, alvo); return responder(res, 204); }
       if (req.method === 'GET' || req.method === 'HEAD') return enviar(req, res, alvo);
       return responder(res, 405, 'Método não permitido');

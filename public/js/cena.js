@@ -150,7 +150,7 @@ export function criarCena(canvas, acoes) {
   function vista() { // para onde a câmera deve ir
     if (!bloco) return { x: 0, y: alvoY, d: dist };
     // o bloco cresce sem sair de baixo do mouse: quem está no canto continua no canto
-    const W = visH * camera.aspect, H = visH - cab, z = Math.min(afasta, W / bloco.w, H / bloco.h), lim = v => limitar(v, 0, 1);
+    const W = visH * camera.aspect, H = visH - cab, z = Math.min(afasta * .72, W / bloco.w, H / bloco.h), lim = v => limitar(v, 0, 1);
     const rx = lim((bloco.x - bloco.w / 2 + W / 2) / Math.max(.01, W - bloco.w)), ry = lim((alvoY + visH / 2 - cab - bloco.y - bloco.h / 2) / Math.max(.01, H - bloco.h));
     const vw = W / z, vh = visH / z, c = cab / z;
     return { x: bloco.x - bloco.w / 2 - rx * (vw - bloco.w) + vw / 2, y: bloco.y + bloco.h / 2 + c + ry * (vh - c - bloco.h) - vh / 2, d: dist / z };
@@ -163,10 +163,18 @@ export function criarCena(canvas, acoes) {
   }
   function blocoEm() { const r = raio.ray, t = (.9 - r.origin.z) / r.direction.z, x = r.origin.x + r.direction.x * t, y = r.origin.y + r.direction.y * t; return blocos.find(b => Math.abs(x - b.x) <= b.w / 2 && Math.abs(y - b.y) <= b.h / 2) || null; }
 
-  // Pilhas: livros deitados com a lombada para a frente, os maiores embaixo
+  // Quantos livros couberem na tela decide o tamanho deles: a estante afasta aos poucos até caber tudo
+  const ZOOMS = [1, 1.12, 1.25, 1.4, 1.55, 1.75], larguraUtil = () => { const w = visH * camera.aspect; return w * (dist - FRENTE_Z) / dist - Math.min(.9, w * .06); };
+  function caber(filas) { for (const k of ZOOMS) { medir(k); if (filas(larguraUtil()) * PASSO_Y <= visH - cab + .45) return; } }
+  // Pilhas: livros deitados com a lombada para a frente, os maiores embaixo. Primeiro uma ao lado da outra, depois mais altas
+  const PILHA = 2.85; let teto = 2.25;
+  function contarPilhas(max) { let n = 0, alto = Infinity; for (const o of ordem) { if (alto + o.t > max) { n++; alto = 0; } alto += o.t; } return n; }
+  function escolherPilhas() {
+    for (const k of ZOOMS) { medir(k); const vagas = Math.max(1, Math.floor(larguraUtil() / PILHA)) * Math.max(1, Math.floor((visH - cab + .45) / PASSO_Y)); for (teto of [.95, 1.3, 1.65, 2, 2.25]) if (contarPilhas(teto) <= vagas) return; }
+  }
   function empilhar(util) {
-    const passo = 2.75, cabem = Math.max(1, Math.floor(util / passo)), pilhas = []; let alto = Infinity;
-    for (const o of ordem) { if (alto + o.t > 2.25) { pilhas.push([]); alto = 0; } pilhas.at(-1).push(o); alto += o.t; }
+    const passo = PILHA, cabem = Math.max(1, Math.floor(util / passo)), pilhas = []; let alto = Infinity;
+    for (const o of ordem) { if (alto + o.t > teto) { pilhas.push([]); alto = 0; } pilhas.at(-1).push(o); alto += o.t; }
     pilhas.forEach((p, i) => {
       const l = Math.floor(i / cabem), n = Math.min(cabem, pilhas.length - l * cabem), x = (i % cabem - (n - 1) / 2) * Math.min(util / cabem, passo * 1.15); let y = -l * PASSO_Y;
       p.sort((a, b) => b.h * b.w - a.h * a.w).forEach((o, k) => { const torto = Math.sin(o.livro.criado % 97 * 7.3 + k) * .07; o.casa.set(x + torto, y + o.t / 2, .92 - o.w / 2 - Math.abs(torto)); o.altoPilha = y + o.t / 2 + l * PASSO_Y; o.base = !k; y += o.t + .004; o.giro = Math.PI / 2; o.tomba = Math.PI / 2; });
@@ -174,6 +182,7 @@ export function criarCena(canvas, acoes) {
     linhas = Math.max(1, Math.ceil(pilhas.length / cabem));
   }
   // Leitura: uma prateleira (ou mais) para cada estágio
+  const filasLeitura = util => { const cabem = Math.max(2, Math.floor(util / Math.min(2.05, util / 2))), n = {}; for (const o of ordem) { const e = o.provisorio || acoes.estagioDe(o.livro); n[e] = (n[e] || 0) + 1; } return acoes.estagios.reduce((s, [id]) => s + Math.max(1, Math.ceil((n[id] || 0) / cabem)), 0); };
   function separarEstagios(util) {
     const passo = Math.min(2.05, util / 2), cabem = Math.max(2, Math.floor(util / passo)); let l = 0;
     for (const [id, nome] of acoes.estagios) {
@@ -213,8 +222,8 @@ export function criarCena(canvas, acoes) {
     const asp = larg / alt; camera.aspect = asp; camera.updateProjectionMatrix();
     medir(1);
     const porLinha = soLombadas ? visH * asp * .9 / (ordem.reduce((s, o) => s + o.t + .05, 0) / Math.max(1, ordem.length)) : Math.max(2, Math.floor((visH * asp - .9) / CELULA));
-    if (modo === 'carrossel') medir(.78);
-    muitos = (modo === 'capas' || soLombadas) && ordem.length >= 30 && ordem.length / porLinha > 5; if (muitos) medir(asp > 1 ? 2.4 : 2);
+    if (modo === 'carrossel') medir(.78); else if (modo === 'pilhas') escolherPilhas(); else if (modo === 'leitura') caber(filasLeitura); else if (modo === 'capas') caber(u => Math.ceil(ordem.length / Math.max(2, Math.floor(u / CELULA))));
+    muitos = (modo === 'capas' || soLombadas) && ordem.length >= 30 && ordem.length / porLinha > 5; if (muitos) medir(asp > 1 ? 2.7 : 2.2);
     const visW = visH * asp;
     const util = visW * (dist - FRENTE_Z) / dist - Math.min(.9, visW * .06); // largura visível na frente da prateleira
     colunas = Math.max(2, Math.floor(util / CELULA));
@@ -300,7 +309,7 @@ export function criarCena(canvas, acoes) {
     }
     if (sombraSuja || soma !== conta) { conta = soma; sombraSuja = false; render.shadowMap.needsUpdate = true; }
     render.render(cena, camera);
-    posicionarRotulo();
+    posicionarRotulo(); posicionarNotas();
     if (mexeu) acordar(); else antes = agora;
   }
   function acordar() { if (!rodando && ativa) { rodando = true; requestAnimationFrame(quadro); } }
@@ -333,6 +342,17 @@ export function criarCena(canvas, acoes) {
     if (vale) acoes.reordenar(o.livro.id, ordem[i - 1]?.livro.id, ordem[i + 1]?.livro.id, estagio); else acoes.reordenar();
   }
 
+  const canto = new T.Vector3();
+  function posicionarNotas() { // canto de cima, à direita, de cada livro de frente
+    const lugares = [];
+    if (!foco && !aberto && ['capas', 'leitura', 'carrossel'].includes(modo) && !(toque?.leva && toque.moveu)) for (const o of ordem) {
+      if (!o.g.visible || muitos && o.bloco !== bloco || modo === 'carrossel' && o !== noCentro()) continue;
+      const p = o.g.position, e = o.e || 1; canto.set(p.x + (o.w / 2 * Math.cos(o.ry) + o.t / 2 * Math.sin(o.ry)) * e, p.y + o.h / 2 * e, p.z).project(camera);
+      const x = (canto.x + 1) / 2 * larg, y = (1 - canto.y) / 2 * alt; if (x < 0 || x > larg - 12 || y < cabPx - 4 || y > alt) continue;
+      lugares.push({ livro: o.livro, x, y, escala: alt / 2 / Math.tan(FOV * Math.PI / 360) / (d - p.z) / 92 });
+    }
+    acoes.notas(lugares);
+  }
   function posicionarRotulo() {
     const o = sobre || modo === 'carrossel' && noCentro();
     if (!o || foco || toque?.leva && toque.moveu) return acoes.rotulo(null);

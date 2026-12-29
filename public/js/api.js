@@ -32,7 +32,7 @@ function enviar(k) {
   if (!item) return emCurso;
   clearTimeout(item.timer); fila.delete(k); ativos++;
   // Em série: uma gravação antiga nunca passa por cima de uma mais nova.
-  emCurso = emCurso.then(() => gravar(item.id, item.nome, JSON.stringify(item.obter())))
+  emCurso = emCurso.then(() => { const v = item.obter(); return gravar(item.id, item.nome, typeof v === 'string' ? v : JSON.stringify(v)); })
     .then(() => { falhou = false; gravou(); }, e => {
       console.error(e); falhou = true;
       if (!fila.has(k)) fila.set(k, { ...item, timer: setTimeout(() => enviar(k), 4000) });

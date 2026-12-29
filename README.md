@@ -2,6 +2,10 @@
 
 Estante 3D para ler livros, HQs e mangás no Windows, com anotações, capas editáveis, estágio de leitura e nuvem no seu próprio GitHub.
 
+[![Demonstração da S.D.A.](demonstracao/sda.webp)](demonstracao/sda.mp4)
+
+Clique na imagem para ver o vídeo em alta (54 segundos).
+
 ## Rodar
 
 Precisa do [Node.js](https://nodejs.org) 22 ou mais novo e do [Git](https://git-scm.com) (para a nuvem).
@@ -22,7 +26,7 @@ Os livros ficam na pasta `biblioteca`, ao lado de `SDA`. Se ela não existir, o 
 - **Capas:** editor com modelos, textos, logo e separação automática das camadas da capa.
 - **Estante:** capas, lombadas, pilhas, carrossel e leitura (uma prateleira por estágio). Segure e arraste um livro para mudar de lugar ou de estágio.
 - **Estágios:** alfinete para os que vai ler, lesminha para em andamento, pausa para pausado, V para concluído. Os mesmos ícones no cabeçalho filtram a estante.
-- **Calendário de leitura:** páginas terminadas por dia, no seu perfil e no dos amigos, com um jogo da cobrinha que come os dias lidos.
+- **Calendário de leitura:** páginas lidas por dia, tiradas do histórico de sincronizações. Aparece no seu perfil, no dos amigos e no README do repositório da estante, com uma cobrinha que come os dias lidos.
 
 ## Nuvem
 

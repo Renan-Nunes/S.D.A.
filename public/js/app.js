@@ -1,6 +1,5 @@
 // Estante: importação, ficha do livro e editor de capa.
 import { criarCursor } from './cursor.js';
-import { somarLeituras } from './cobrinha.js';
 import { $, h, trocar, icone, bi, avisar, perguntar, novoId } from './dom.js';
 import { listarLivros, gravar, excluir, lerImagem, agendar, esquecer, url } from './api.js';
 import { abrirPdf, pintarPagina, paraJpeg, criarCaderno } from './pdf.js';
@@ -266,8 +265,8 @@ try {
   };
   addEventListener('hashchange', abrirLink); abrirLink();
   for (const l of livros) { await carregarCapa(l); aliviar(l.id); }
-  const vitrine = { titulos: () => livros.map(l => l.titulo), leituras: () => somarLeituras(livros), // o que os amigos podem ver: nada de PDF nem de anotação
-    async montar() { const r = []; for (const l of [...livros]) { const c = document.createElement('canvas'), tinha = imagens.has(l.id), g = await carregarImagens(l); desenharCapa(c, l, g[l.capa.base] || null, 200, { logo: g.logo, pecas: g.pecas }); r.push({ titulo: l.titulo, autor: l.autor || '', estagio: estagioDe(l), paginas: l.paginas, pagina: l.ultimaPagina || 1, capa: c.toDataURL('image/jpeg', .72) }); if (!tinha) aliviar(l.id); } return { livros: r, leituras: somarLeituras(livros) }; } };
+  const vitrine = { titulos: () => livros.map(l => l.titulo), // o que os amigos podem ver: nada de PDF nem de anotação
+    async montar() { const r = []; for (const l of [...livros]) { const c = document.createElement('canvas'), tinha = imagens.has(l.id), g = await carregarImagens(l); desenharCapa(c, l, g[l.capa.base] || null, 200, { logo: g.logo, pecas: g.pecas }); r.push({ titulo: l.titulo, autor: l.autor || '', estagio: estagioDe(l), paginas: l.paginas, pagina: l.ultimaPagina || 1, capa: c.toDataURL('image/jpeg', .72) }); if (!tinha) aliviar(l.id); } return { livros: r }; } };
   criarNuvem({ vitrine, escolher: id => achar(id) && !abrindo && !editor.aberto && escolher(id), livre: () => !abrindo && !editor.aberto && !$('#dialogo').open });
   identificarAntigos();
 } catch (e) { console.error(e); avisar('Não foi possível ler a estante. Feche e abra o programa de novo.', true); }

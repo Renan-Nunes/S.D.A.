@@ -3,7 +3,6 @@ import { h, bi, icone, avisar, limitar, novoId, semMovimento, $ } from './dom.js
 import { abrirPdf, pintarPagina, exportarAnotado } from './pdf.js';
 import { url, lerAnotacoes, agendar, descarregar, aoMudarEstado } from './api.js';
 import { tracar, alturaLivre } from './capa.js';
-import { diaDe } from './cobrinha.js';
 
 const CORES = {
   caneta: ['#13213b', '#d8362a', '#2f6fde', '#2f8f57', '#7a4fc2', '#ffffff'],
@@ -150,7 +149,7 @@ export async function abrirLeitor(livro, paginaInicial, { sair, mudou }) {
       const fim = () => { versoEl.classList.remove('verso'); if (folhas === novas) livroEl.replaceChildren(...novas); if (virando === a) virando = null; };
       a.onfinish = fim;
     } else livroEl.replaceChildren(...novas);
-    if (!forcar) { palco.scrollTop = 0; chegou = performance.now(); }
+    if (!forcar) palco.scrollTop = 0;
     cursores();
     if (!forcar) { livro.ultimaPagina = n; livro.aberto = Date.now(); salvarLivro(); } // zoom e janela só redesenham: não há o que salvar
     moverLupa();
@@ -159,16 +158,7 @@ export async function abrirLeitor(livro, paginaInicial, { sair, mudou }) {
     if (seguinte <= total) { const p = paginasDe(seguinte); medir(p).then(t => { if (vez === seq && !fechado) p.forEach((x, i) => x && pintura(x, t[i][0]).catch(() => {})); }).catch(() => {}); }
   }
   const visiveis = () => paginasDe(atual).filter(Boolean);
-  // Página terminada: ficou aberta um instante e a leitura seguiu. Cada página conta uma vez, no dia em que foi lida
-  let chegou = 0;
-  function terminar() {
-    if (performance.now() - chegou < 1200) return;
-    const lidas = livro.lidas ||= [], novas = visiveis().filter(n => !lidas.some(([a, b]) => n >= a && n <= b)); if (!novas.length) return;
-    for (const n of novas) lidas.push([n, n]);
-    lidas.sort((a, b) => a[0] - b[0]); for (let i = lidas.length - 1; i > 0; i--) if (lidas[i][0] <= lidas[i - 1][1] + 1) { lidas[i - 1][1] = Math.max(lidas[i - 1][1], lidas[i][1]); lidas.splice(i, 1); }
-    const dia = diaDe(); (livro.leituras ||= {})[dia] = (livro.leituras[dia] || 0) + novas.length; salvarLivro();
-  }
-  const passar = d => { if (d > 0) terminar(); const v = visiveis(); const n = d > 0 ? Math.max(...v) + 1 : Math.min(...v) - 1; if (n >= 1 && n <= total) ir(n); };
+  const passar = d => { const v = visiveis(); const n = d > 0 ? Math.max(...v) + 1 : Math.min(...v) - 1; if (n >= 1 && n <= total) ir(n); };
   const redesenhar = () => { bDuas.setAttribute('aria-pressed', emDupla()); return ir(atual, { forcar: true }); };
   let esperaZoom;
   function mudarZoom(z) {
@@ -512,7 +502,7 @@ export async function abrirLeitor(livro, paginaInicial, { sair, mudou }) {
   });
   async function fechar() {
     if (fechado) return;
-    soltarFoco(); if (visiveis().at(-1) === total) terminar(); fechado = true; atualTeclas = null; ro.disconnect(); clearTimeout(esperaZoom); clearTimeout(esperaTam);
+    soltarFoco(); fechado = true; atualTeclas = null; ro.disconnect(); clearTimeout(esperaZoom); clearTimeout(esperaTam);
     await descarregar(); aoMudarEstado(() => {});
     raiz.hidden = true; raiz.replaceChildren(); history.replaceState(null, '', location.pathname + location.search);
     tarefa.destroy(); sair();

@@ -4,12 +4,13 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { empacotar, desempacotar } from './pacote.mjs';
+import { diaDe, desenharSvg } from './public/js/trilha.js';
 
 const LIMITE = 95 * 1024 * 1024; // o GitHub recusa arquivos acima de 100 MB
 const PESADO = Number(process.env.ESTANTE_PESADO) || 4 * 1024 * 1024; // a partir daqui vale a pena compactar
 const LOTE = 300 * 1024 * 1024; // envios muito grandes caem no meio: vão em partes
 const API = process.env.ESTANTE_API_GITHUB || 'https://api.github.com';
-const LIVRES = new Set(['README.md', '.gitignore', '.gitattributes', 'estante.json', 'LICENSE']);
+const LIVRES = new Set(['README.md', 'leituras.svg', '.gitignore', '.gitattributes', 'estante.json', 'LICENSE']);
 const ESTAGIOS = [['lendo', 'Lendo'], ['ler', 'Para ler'], ['pausado', 'Pausados'], ['lido', 'Lidos']];
 export const estagioDe = l => l.concluido ? 'lido' : l.estagio || (l.ultimaPagina > 1 ? 'lendo' : 'ler');
 export class ErroNuvem extends Error { constructor(m, codigo = 400, extra = {}) { super(m); this.codigo = codigo; this.extra = extra; } }
@@ -50,7 +51,7 @@ export function criarNuvem(DADOS, listar) {
     if (e instanceof ErroNuvem) return e;
     const m = e.message; console.error('Nuvem:', m);
     if (/could not resolve host|failed to connect|unable to access.*(timed out|connect)|fetch failed|network/i.test(m)) return new ErroNuvem('Sem internet agora. Suas leituras continuam salvas aqui e sobem na próxima vez.', 503);
-    if (/authentication failed|could not read (username|password)|403|401|interactiv|denied|cancel/i.test(m)) return new ErroNuvem('O GitHub não aceitou o login. Conecte de novo.', 401);
+    if (/authentication failed|could not read (username|password)|\b40[13]\b|interactiv|denied|cancel/i.test(m)) return new ErroNuvem('O GitHub não aceitou o login. Conecte de novo.', 401);
     if (/rejected|non-fast-forward|fetch first/i.test(m)) return new ErroNuvem('Há novidades no GitHub. Baixe antes de enviar.', 409);
     if (/repository.*not found|does not appear to be a git/i.test(m)) return new ErroNuvem('Repositório não encontrado nesta conta. Confira o endereço.', 404);
     return new ErroNuvem('Não foi possível sincronizar. ' + m.split('\n').at(-1).replace(/https:\/\/[^@\s]*@/g, 'https://').slice(0, 160), 500);
@@ -107,12 +108,36 @@ export function criarNuvem(DADOS, listar) {
   }
   async function desconectar() { if (await tentar(['remote', 'get-url', 'origin']) !== null) await git(['remote', 'remove', 'origin']); st.erro = ''; perfil = null; await Promise.all(['estante-perfil.json', 'estante-foto'].map(f => fsp.rm(path.join(GIT, f), { force: true }))); }
 
+  // ---------- Páginas lidas por dia, tiradas do histórico de sincronizações ----------
+  // Em cada registro, o quanto a leitura de um livro avançou entra no dia daquele registro. Voltar páginas não desconta nem conta de novo
+  const lidasDe = l => l.concluido ? l.paginas || 0 : l.ultimaPagina > 1 ? Math.min(l.ultimaPagina, l.paginas || l.ultimaPagina) : 0;
+  let historico = { ate: '', dias: {}, marca: new Map() };
+  async function leituras(agora) { // agora: livros como estão, para contar o que vai no próximo registro
+    const ate = await temBase() || '';
+    if (ate && ate !== historico.ate) {
+      const mudou = []; let dia = '';
+      for (const l of (await git(['log', '--reverse', '--no-merges', '--date-order', '--date=format-local:%Y-%m-%d', '--format=@%cd', '--raw', '--no-abbrev', '--no-renames', 'HEAD', '--', ':(glob)*/livro.json'], { espera: 120_000 })).split('\n')) {
+        if (l[0] === '@') dia = l.slice(1); else { const m = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [AM]\t(.+)\/livro\.json$/.exec(l); if (m) mudou.push([dia, m[2], m[1]]); }
+      }
+      const saida = mudou.length ? await git(['cat-file', '--batch'], { entrada: mudou.map(m => m[2]).join('\n') + '\n', bruto: true, espera: 120_000 }) : Buffer.alloc(0), dias = {}, marca = new Map(); let i = 0;
+      for (const [d, id] of mudou) {
+        const f = saida.indexOf(10, i), z = +saida.toString('latin1', i, f).split(' ')[2]; if (f < 0 || !Number.isFinite(z)) break;
+        try { const n = lidasDe(JSON.parse(saida.toString('utf8', f + 1, f + 1 + z))), a = marca.get(id) || 0; if (n > a) { dias[d] = (dias[d] || 0) + n - a; marca.set(id, n); } } catch { /* registro ilegível: pula */ }
+        i = f + z + 2;
+      }
+      historico = { ate, dias, marca };
+    }
+    const r = ate ? { ...historico.dias } : {}, hoje = diaDe();
+    for (const l of agora || []) { const n = lidasDe(l) - (ate && historico.marca.get(l.id) || 0); if (n > 0) r[hoje] = (r[hoje] || 0) + n; }
+    return r;
+  }
+
   // ---------- Página do repositório: a estante para ver no GitHub ----------
   async function escreverPagina() {
     const livros = await listar(), esc = s => String(s || '').replace(/[&<>"|]/g, c => `&#${c.charCodeAt(0)};`).replace(/\s+/g, ' ');
     const capa = l => ({ imagem: 'capa-imagem.jpg', arte: l.separado?.base === 'imagem' ? 'capa-imagem.jpg' : 'capa-original.jpg' }[l.capa?.base] || 'capa-original.jpg');
     const conta = e => livros.filter(l => estagioDe(l) === e).length;
-    let t = `# Minha estante\n\n${livros.length} ${livros.length === 1 ? 'livro' : 'livros'}: ${ESTAGIOS.map(([e, n]) => `${conta(e)} ${n.toLowerCase()}`).join(', ')}.\n`;
+    let t = `# Minha estante\n\n${livros.length} ${livros.length === 1 ? 'livro' : 'livros'}: ${ESTAGIOS.map(([e, n]) => `${conta(e)} ${n.toLowerCase()}`).join(', ')}.\n\n![Calendário de leitura](leituras.svg)\n`;
     for (const [e, nome] of ESTAGIOS) {
       const ls = livros.filter(l => estagioDe(l) === e); if (!ls.length) continue;
       t += `\n## ${nome}\n\n| Capa | Livro | Leitura |\n|---|---|---|\n`;
@@ -121,6 +146,8 @@ export function criarNuvem(DADOS, listar) {
     }
     if (st.compactos.length) t += '\nOs arquivos `livro.sda` são PDFs compactados sem perda. A S.D.A. devolve o original, idêntico, ao sincronizar em outro computador.\n';
     const por = async (n, c) => { const f = path.join(DADOS, n); if (await fsp.readFile(f, 'utf8').catch(() => null) !== c) await fsp.writeFile(f, c); };
+    const dias = await leituras(livros), marca = `<!-- ${JSON.stringify(Object.entries(dias).sort())} -->`, svg = path.join(DADOS, 'leituras.svg');
+    if (!(await fsp.readFile(svg, 'utf8').catch(() => '')).endsWith(marca)) await fsp.writeFile(svg, desenharSvg(dias) + marca); // só muda quando houve leitura
     await por('README.md', t); await por('.gitignore', '_lixeira/\n*.tmp\n'); await por('.gitattributes', '* -text\n'); await por('estante.json', '{"formato":1}\n');
     return livros;
   }
@@ -167,7 +194,7 @@ export function criarNuvem(DADOS, listar) {
     for (const d of await fsp.readdir(DADOS, { withFileTypes: true })) if (d.isDirectory() && !/^[._]/.test(d.name) && fs.existsSync(path.join(DADOS, d.name, 'livro.pdf')) && !fs.existsSync(path.join(DADOS, d.name, 'livro.json')) && await tentar(['cat-file', '-e', `${antes}:${d.name}/livro.json`]) !== null) { // um livro que está chegando agora nunca esteve no histórico: esse não se mexe
       await fsp.mkdir(path.join(DADOS, '_lixeira'), { recursive: true }); await fsp.rename(path.join(DADOS, d.name), path.join(DADOS, '_lixeira', `${d.name}-${Date.now()}`)); }
   }
-  const GERADOS = ['README.md', '.gitignore', '.gitattributes', 'estante.json'];
+  const GERADOS = ['README.md', 'leituras.svg', '.gitignore', '.gitattributes', 'estante.json'];
   async function mudancas() { // [{p: arquivo, x: preparado, y: ainda não}], sem os arquivos que o app gera
     await deixarGrandes(await listar());
     return (await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'], { bruto: true })).toString('utf8').split('\0').filter(l => l.length > 3 && l.slice(3).includes('/')).map(l => ({ p: l.slice(3), x: l[0] === '?' ? '' : l[0].trim(), y: l[1] === '?' ? 'U' : l[1].trim() }));
@@ -234,7 +261,7 @@ export function criarNuvem(DADOS, listar) {
     const { remoto } = await nomes();
     if (!await verificar(conversa) || await tentar(['merge-base', '--is-ancestor', remoto, 'HEAD']) !== null) return false;
     if ((await mudancas()).length) throw new ErroNuvem('Há novidades no GitHub e alterações aqui. Registre as suas antes de baixar, ou use “Registrar e sincronizar”.', 409);
-    st.etapa = 'Baixando'; await tentar(['checkout', 'HEAD', '--', ...GERADOS]);
+    st.etapa = 'Baixando'; for (const g of GERADOS) if (await tentar(['checkout', 'HEAD', '--', g]) === null) await fsp.rm(path.join(DADOS, g), { force: true });
     const antes = await git(['rev-parse', 'HEAD']);
     const veio = async () => { await recolherSobras(antes); await cuidar();
       return (await lista0(['diff', '--name-only', '-z', antes, 'HEAD'])).some(f => f.includes('/')); };
@@ -321,7 +348,7 @@ export function criarNuvem(DADOS, listar) {
     amigosEm = Date.now(); return listaAmigos = { amigos: r.sort((a, b) => !!b.vitrine - !!a.vitrine || a.login.localeCompare(b.login)) };
   }
   async function publicar(v) { // só títulos, capas pequenas e estágio: nunca o PDF nem as anotações
-    const limpa = limparVitrine({ ...v, formato: 1, atualizado: Date.now() }); if (!limpa) throw new ErroNuvem('Não foi possível montar a vitrine.');
+    const limpa = limparVitrine({ ...v, leituras: await leituras(), formato: 1, atualizado: Date.now() }); if (!limpa) throw new ErroNuvem('Não foi possível montar a vitrine.');
     const { cred, login } = await conta(perfil?.login), base = `/repos/${login}/${VITRINE}`;
     let r = await api(cred, base), novo = false;
     if (r.status === 404) { r = await api(cred, '/user/repos', { name: VITRINE, private: false, description: 'O que estou lendo (S.D.A.)', auto_init: false }); novo = true; if (r.status !== 201) throw new ErroNuvem('O GitHub não deixou criar a vitrine.', 502); }
@@ -347,6 +374,7 @@ export function criarNuvem(DADOS, listar) {
         if (acao === 'conectar') return await conectar(dados);
         if (!ligada()) throw new ErroNuvem('A estante ainda não está conectada.');
         if (acao === 'amigos') return await amigos(dados.denovo);
+        if (acao === 'leituras') return { leituras: await leituras() };
         if (acao === 'publicar') return await publicar(dados.vitrine);
         if (acao === 'esconder') return await esconder();
         const alvo = dados.alvo ? String(dados.alvo) : '';

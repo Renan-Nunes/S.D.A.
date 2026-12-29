@@ -151,9 +151,10 @@ export function criarNuvem({ livre, escolher, vitrine }) {
     } catch (e) { trocar(lista, h('p', { class: 'erro', role: 'alert' }, e.message)); }
   }
   const resumo = ls => { const n = ls.filter(l => l.estagio === 'lendo').length; return `${ls.length} ${ls.length === 1 ? 'livro' : 'livros'}${n ? `, ${n} em andamento` : ''}`; };
-  function minhasLeituras() {
-    const p = st.perfil; janela(h('div', { class: 'cab' }, h('span', { class: 'rosto' }, rosto(p || { nome: '?' }, p?.foto && `/api/nuvem/foto?${p.foto}`)), h('h2', {}, 'Minhas leituras'), bi('fechar', 'Fechar', () => d.close())),
-      calendario(vitrine.leituras(), 'Cada página que você terminar conta aqui, no dia em que foi lida.'));
+  async function minhasLeituras() {
+    const p = st.perfil, lugar = h('p', { role: 'status' }, 'Lendo o histórico da estante…'); janela(h('div', { class: 'cab' }, h('span', { class: 'rosto' }, rosto(p || { nome: '?' }, p?.foto && `/api/nuvem/foto?${p.foto}`)), h('h2', {}, 'Minhas leituras'), bi('fechar', 'Fechar', () => d.close())),
+      lugar);
+    try { const { leituras } = await pedir('leituras'); lugar.replaceWith(calendario(leituras, 'Sincronize a estante: as páginas lidas entram no dia do envio.')); } catch (e) { lugar.className = 'erro'; lugar.textContent = e.message; }
   }
   function visitar(a) { // só para olhar
     const meus = new Set(vitrine.titulos().map(simples)), ls = a.vitrine.livros;

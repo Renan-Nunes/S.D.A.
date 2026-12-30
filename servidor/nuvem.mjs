@@ -142,8 +142,9 @@ export function criarNuvem(DADOS, listar) {
     url = String(url || '').trim().replace(/\/$/, '');
     const g = /^https:\/\/(?:[\w-]+@)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?$/.exec(url);
     if (![process.env.ESTANTE_GIT_TESTE, process.env.ESTANTE_GIT_TESTE2].includes(url) && !g && !/^https:\/\/[\w.-]+(:\d+)?\/[\w./-]+$/.test(url)) throw new ErroNuvem('Endereço inválido. Ele é parecido com https://github.com/seu-nome/minha-estante');
-    if (g && !publica && await ehPublico(g[1], g[2])) {
-      if (!publicoOk) throw new ErroNuvem('Esse repositório é público. Os amigos vão poder ver a sua estante. Se ele já guarda livros inteiros, os deste computador também ficam visíveis para qualquer pessoa. Se não guarda, livros, anotações e resumos ficam só aqui.', 409, { publico: true });
+    const rep = g ? [g[1], g[2]] : url === process.env.ESTANTE_GIT_TESTE ? ['fulano', 'my_sda'] : null;
+    if (rep && !publica && await ehPublico(...rep)) {
+      if (!publicoOk) throw new ErroNuvem('Essa estante é pública. Se os livros estão guardados nela, qualquer pessoa pode baixar, e os deste computador também vão aparecer lá.', 409, { publico: true });
       publica = true;
     }
     if (g && !url.includes('@')) { const dono = quem || ((await api(null, `/users/${g[1]}`).catch(() => ({}))).dados?.type === 'User' ? g[1] : ''); if (dono) url = url.replace('https://', `https://${dono}@`); } // o login certo vai junto do endereço
@@ -159,11 +160,12 @@ export function criarNuvem(DADOS, listar) {
         await git(['fetch', '-q', 'origin', `+refs/heads/${ramo}:refs/remotes/origin/${ramo}`], { conversa: true, espera: 1_800_000 });
         const nomes = await lista0(['ls-tree', '-z', '--name-only', `origin/${ramo}`]);
         if (!nomes.includes('estante.json') && nomes.some(n => !LIVRES.has(n))) throw new ErroNuvem('Esse repositório já guarda outras coisas. Use um vazio, só para a estante.', 409);
-        if (publica && (await lista0(['ls-tree', '-r', '-z', '--name-only', `origin/${ramo}`])).some(ehParticular)) { if (!nomes.includes('perfil.json')) throw new ErroNuvem('Esse repositório público já tem livros ou anotações dentro. Use outro, vazio.', 409); completa = true; } // aberta pelo app, em outro computador
+        if (publica && (await lista0(['ls-tree', '-r', '-z', '--name-only', `origin/${ramo}`])).some(ehParticular)) completa = true; // já está aberta com os livros dentro, pelo app ou pelo site do GitHub: continua assim
       }
     } catch (e) { if (antes === null) await tentar(['remote', 'remove', 'origin']); else { await tentar(['remote', 'set-url', 'origin', antes]); if (ramoAntes) await git(['config', '--local', 'estante.ramo', ramoAntes]); } throw e; }
     if (publica && !completa) try { await limparHistorico(); } catch (e) { if (antes === null) await tentar(['remote', 'remove', 'origin']); else await tentar(['remote', 'set-url', 'origin', antes]); throw e; }
     await marcar(publica, completa); if (quem || donoDe(url)) await git(['config', '--local', 'estante.conta', quem || donoDe(url)]);
+    if (completa && rep) await conta(quem, false).then(c => etiquetar(c.cred, ...rep)).catch(e => console.error('Nuvem: etiqueta', e.message)); // aberta pelo site não tem a etiqueta, e os amigos não a achariam
     return sincronizar({ conversa: true });
   }
   const ehPublico = async (dono, nome) => (await api(null, `/repos/${dono}/${nome}`).catch(() => ({}))).status === 200;

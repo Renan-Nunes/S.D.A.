@@ -1,6 +1,6 @@
 {
   "name": "sda",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "type": "module",
   "description": "S.D.A.: estante 3D de livros, HQs e mangás, com anotações, estágio de leitura e nuvem no seu próprio GitHub",
